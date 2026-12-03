@@ -36,11 +36,12 @@ type Options = {
   largeVideoReady: () => boolean;
   prepareSend?: (ids:string[],signal:AbortSignal)=>Promise<void>;
   queue?: (items: { id: string; name: string; duration: number }[]) => void;
-  cancelQueued?: (ids:string[])=>Promise<void>;
+  cancelQueued?: (id:string)=>Promise<void>;
   queuedState?: (id: string, text: string, phase?: LinkVideoPhase, ratio?: number) => void;
   start?: SavedLinkVideo;
   resume?: boolean;
   onDispose: () => void;
+  onResumeNext?: () => void;
 };
 const el = <K extends keyof HTMLElementTagNameMap>(name: K, text?: string) => {
   const n = document.createElement(name);
@@ -122,7 +123,8 @@ export function openLinkVideoSheet(opts: Options) {
   const { root, session } = opts;
   const life = new AbortController();
   const work = new AbortController();
-  const signal = AbortSignal.any([life.signal, opts.signal, work.signal]);
+  const sheetSignal = AbortSignal.any([life.signal, opts.signal]);
+  const signal = AbortSignal.any([sheetSignal, work.signal]);
   const sheet = el('div');
   sheet.className = 'link-video-sheet confirm-backdrop';
   sheet.setAttribute('role', 'dialog');
@@ -144,7 +146,9 @@ export function openLinkVideoSheet(opts: Options) {
 
   const urls = new Set<string>();
   let minimizeOnStart=Boolean(opts.resume);
-  let queuedIds:string[] = [];
+  const unfinished = new Map<string, boolean>(); // true if the task also owns a chat send
+  let cancelling = false;
+  let moreToResume = false;
   let busy = false,
     screen = 0;
   const active = () => !signal.aborted && opts.active();
@@ -227,10 +231,27 @@ export function openLinkVideoSheet(opts: Options) {
     opts.onDispose();
   }
   const cancel = async () => {
+    if (cancelling || sheetSignal.aborted) return;
+    cancelling = true;
     work.abort(new DOMException('Task cancelled','AbortError'));
-    const cancellationSignal=new AbortController().signal;
-    try { await opts.cancelQueued?.(queuedIds); for(const id of queuedIds) await cancelLinkSourceDownload(session,id,cancellationSignal); dispose(); }
-    catch { report(uiLiteral('取消失败，请重试'),'failed'); }
+    actions.replaceChildren();
+    try {
+      for (const [id, share] of unfinished) {
+        sheetSignal.throwIfAborted();
+        if (share) await opts.cancelQueued?.(id);
+        await cancelLinkSourceDownload(session, id, sheetSignal);
+        unfinished.delete(id);
+      }
+      dispose();
+      if (moreToResume && opts.active()) opts.onResumeNext?.();
+    } catch {
+      if (!sheetSignal.aborted) {
+        report(uiLiteral('取消失败，请重试'), 'failed');
+        actions.replaceChildren(button(uiLiteral('重试'), () => void cancel(), 'primary-button'));
+      }
+    } finally {
+      cancelling = false;
+    }
   };
   function show() {
     if (!active() || mounted) return;
@@ -243,7 +264,8 @@ export function openLinkVideoSheet(opts: Options) {
     mounted = true;
     presentation = new AbortController();
     mountDialog(sheet, {
-      presentation: 'sheet', signal, isActive: active,
+      presentation: 'sheet', signal: sheetSignal, isActive: () => !sheetSignal.aborted && opts.active(),
+      beforeClose: () => !cancelling,
       onClose: () => {
         mounted = false;
         presentation?.abort();
@@ -279,18 +301,21 @@ export function openLinkVideoSheet(opts: Options) {
             ? err.message
             : uiLiteral('操作失败，请重试');
         report(message, 'failed');
-        if (retry && resumable) {
-          const again = retry;
-          actions.replaceChildren(button(uiLiteral('链接视频'), form), button(uiLiteral('重试'), () => void manage(again), 'primary-button'));
-        }
+        if (retry && resumable) failureActions(retry);
       }
     } finally {
       busy = false;
     }
   };
+  function failureActions(again: () => Promise<unknown>) {
+    actions.replaceChildren(
+      button(uiLiteral('取消'), () => void cancel()),
+      button(uiLiteral('重试'), () => void manage(again), 'primary-button'),
+    );
+  }
   async function sendSaved(item: SavedLinkVideo, explicit=false):Promise<boolean> {
     currentTaskId = item.id;
-    if(explicit){queuedIds=[item.id];await opts.prepareSend?.(queuedIds,signal);signal.throwIfAborted();}
+    if(explicit){unfinished.set(item.id,true);await opts.prepareSend?.([item.id],signal);signal.throwIfAborted();}
     phase = 'prepare';
     retry = () => sendSaved(item);
     taskScreen(item.name, uiLiteral('正在本地无损压缩'));
@@ -341,9 +366,12 @@ export function openLinkVideoSheet(opts: Options) {
       el('strong', item.name), el('p', item.shared ? uiLiteral('已发送至聊天') : uiLiteral('仅自己可见 · 本设备')));
     body.append(result);
     report(message, offerSend ? 'failed' : 'done');
-    actions.append(button(uiLiteral('我的下载'), () => void manage(library)));
-    if (offerSend) actions.append(button(uiLiteral('发送至聊天'), () => void manage(() => sendSaved(item,true)), 'primary-button'));
-    else actions.append(button(uiLiteral('查看视频'), () => void manage(() => view(item)), 'primary-button'));
+    if (offerSend) {
+      head.replaceChildren(title);
+      failureActions(() => sendSaved(item));
+    } else {
+      actions.append(button(uiLiteral('我的下载'), () => void manage(library)), button(uiLiteral('查看视频'), () => void manage(() => view(item)), 'primary-button'));
+    }
   }
   function itemActions(item: SavedLinkVideo) {
     if (!active()) return;
@@ -507,7 +535,8 @@ export function openLinkVideoSheet(opts: Options) {
       info.append(el('strong',clip.name), el('small',uiLiteral('等待处理')), meter);
       row.append(art,info); batch!.append(row); return row;
     });
-    queuedIds=entries.map(entry=>entry.id);
+    const queuedIds=entries.map(entry=>entry.id);
+    for (const id of queuedIds) unfinished.set(id, share);
     if(share)await opts.prepareSend?.(queuedIds,signal);signal.throwIfAborted();
     if(share)for(const entry of entries)if(stored.some(item=>item.id===entry.id)){
       await setLinkVideoPendingSend(session,entry.id,true);signal.throwIfAborted();
@@ -516,7 +545,6 @@ export function openLinkVideoSheet(opts: Options) {
       const plan=await prepareLinkSourceDownload(session,entry.clip,entry.id,share,signal);
       void plan;
     }
-    queuedIds=entries.map(entry=>entry.id);
     if (share) opts.queue?.(entries.map(({clip,id}) => ({id,name:clip.name,duration:clip.duration})));
     let next = 0;
     const run = async () => {
@@ -529,7 +557,8 @@ export function openLinkVideoSheet(opts: Options) {
         catch (error) { opts.queuedState?.(id, uiLiteral('下载失败 · 在任务面板重试'), 'failed'); retry = run; throw error; }
         if (!active()) return;
         // Do not load another potentially large file while this upload failed.
-        if (phase === 'failed') { retry = run; actions.replaceChildren(button(uiLiteral('取消'), () => void cancel()), button(uiLiteral('重试'), () => void manage(run), 'primary-button')); return; }
+        if (phase === 'failed') { retry = run; failureActions(run); return; }
+        unfinished.delete(id);
         next++;
       }
       sent(share ? uiLiteral('已交给聊天发送') : uiLiteral('已保存到我的下载'));
@@ -694,10 +723,28 @@ export function openLinkVideoSheet(opts: Options) {
   else if(opts.resume)void manage(async()=>{
     const pending=await listPendingLinkDownloads(session,signal);
     const saved=(await listPendingLinkSends(session,signal)).filter(item=>!pending.some(source=>source.id===item.id));
-    queuedIds=[...pending.map(item=>item.id),...saved.map(item=>item.id)];
+    const remaining = [
+      ...saved.map(item => ({ id: item.id, share: true, run: () => sendSaved(item) })),
+      ...pending.map(item => ({ id: item.id, share: item.share, run: () => download(item.clip, item.share, item.id) })),
+    ];
     opts.queue?.([...pending.filter(item=>item.share).map(item=>({id:item.id,name:item.clip.name,duration:item.clip.duration})),...saved.map(item=>({id:item.id,name:item.name,duration:item.duration}))]);
-    for(const item of saved){await sendSaved(item);if(!active()||phase==='failed')return;}
-    for(const item of pending){await download(item.clip,item.share,item.id);if(!active()||phase==='failed')return;}
+    const resumeRemaining = async () => {
+      while (remaining.length) {
+        const item = remaining[0]!;
+        moreToResume = remaining.length > 1;
+        unfinished.set(item.id, item.share);
+        try { await item.run(); }
+        finally { retry = resumeRemaining; }
+        if (!active()) return;
+        if (phase === 'failed') {
+          failureActions(resumeRemaining);
+          return;
+        }
+        unfinished.delete(item.id);
+        remaining.shift();
+      }
+    };
+    await resumeRemaining();
   });
   else form();
   return { show, refresh, dispose, abortOperations:()=>work.abort(new DOMException('Room exited','AbortError')) };

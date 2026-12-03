@@ -222,7 +222,7 @@ export async function runCipherTransfer(task:CipherTransfer,signal:AbortSignal,p
         signal.throwIfAborted();const current=await readCipherTransfer(task.id);signal.throwIfAborted();
         if(!current||current.state==='cancelled')throw new DOMException('Transfer cancelled','AbortError');
         if(current.state==='done'){cleanup();resolve();return;}
-        if(current.state==='paused')throw Error('传输已暂停，解锁后可继续');
+        if(current.state==='paused')throw Error(task.direction==='source' ? uiLiteral('来源下载失败，请重试') : '传输已暂停，解锁后可继续');
         if(current.state==='restart')throw Error('SOURCE_RESTART_REQUIRED');
         const count=await transact<number>('readonly',(tx,done)=>{const r=tx.objectStore('parts').index('taskId').count(task.id);r.onsuccess=()=>done(r.result);});
         if(task.direction==='source'){bytesProgress?.(current.receivedBytes??0,current.originalSize);if(current.originalSize>0)progress?.((current.receivedBytes??0)/current.originalSize);}
