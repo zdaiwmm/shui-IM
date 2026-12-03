@@ -4,6 +4,15 @@
 
 跨设备操作见[GitHub 双站发布与独立回读](docs/requirements/2026-11-09-cross-device-release/README.md)。
 
+## 主站链接视频恢复修复已切换，备份健康待恢复（2026-12-03）
+<a id="release-stuck-link-transfer-20261203"></a>
+
+主站 `ai.shui.click` 从 `85de8c0bbee1cee0a97b7037f78f4ca6ceb47cea` 切换到用户确认的 `2b32ce98537f7d1d95c36ed022820b8f109d2bbe`（`2026.12.03.1`）。失败的链接视频可取消或重试，取消当前恢复项后继续处理其他待传视频。本批还升级了 WebSocket 依赖。精确 main 全量 CI 第一次通过，生产使用同轮 amd64 产物 `15685115887`。[实现 #570](https://github.com/zdaiwmm/shui-IM/pull/570) · [精确 CI](https://github.com/zdaiwmm/shui-IM/actions/runs/47032358429/attempts/1)
+
+本机入口在 SSH 只读预检时断开。受保护云端入口实际切换一次，批次 `20261203T065042Z`，北京时间 **14:57:04** 取得精确 `DEPLOY_VERIFIED`。独立回读确认线上 SHA、应用健康、维护门解除和目标镜像 `sha256:5c8d5751ec5fc90627223784d5feb66964999dcee76a83fc59023d3876488fc1`。备份容器运行中，探针由 starting 变为 unhealthy，**15:02:04** 回读止于 backup-readiness。另行核对公开版本、HTTPS、数据库、存储和新建 WebSocket 通过。[发布回执](https://github.com/zdaiwmm/shui-IM/actions/runs/47052970572) · [独立回读](https://github.com/zdaiwmm/shui-IM/actions/runs/47054068559)
+
+状态为 `READBACK_REQUIRED`。本机既有 Mac 接收器最近一次校验成功记录为 11 月 20 日，当前维护 SSH 连接关闭。恢复既有备份通路并取得新鲜验证回执后，只接续同 SHA 的独立回读。物理 iPhone 上的原任务待用户验收。
+
 ## 密室运营转化与留存修复已发布到家庭站（2026-11-24）
 <a id="release-mijiu-live-conversion-20261124"></a>
 

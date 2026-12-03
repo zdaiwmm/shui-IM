@@ -1,5 +1,9 @@
 # Quiet Room 当前状态
 
+## 主站 2026.12.03.1 已切换，备份健康阻塞完整回读（2026-12-03）
+
+`ai.shui.click` 已运行 `2b32ce98537f7d1d95c36ed022820b8f109d2bbe`。链接视频传输失败可重试或取消。固定入口取得 `DEPLOY_VERIFIED`，独立回读确认应用健康及维护门解除，备份探针为 unhealthy。公开版本、数据库、存储与新建 WebSocket 已另行验证。恢复 Mac 备份及其校验回执后需对同一提交再做独立回读。物理 iPhone 验收待完成。[发布与回读记录](../../RELEASING.md#release-stuck-link-transfer-20261203)
+
 ## 家庭站 2026.11.24.1 与运营后台已回读（2026-11-24）
 
 `mijiu.cloud` 运行 `8ac2a9eb21974333625c0fa630e9e5ef15296382`。固定入口在批次 `20261124T093619Z` 返回 `DEPLOY_VERIFIED`，北京时间 **18:12:17** 独立取得 `READBACK_OK`。应用和备份健康，维护门已解除。独立运营后台 `https://ops.mijiu.cloud` 登录页正常，未登录统计返回 401。[本批发布记录](../../RELEASING.md#release-mijiu-live-conversion-20261124)
@@ -10,9 +14,9 @@
 
 公网继续由东京提供 HTTPS，东京到家庭服务器的 FRP 改走 Tailscale 私网，迁移时家庭站应用为 `a591e8fa163aa4b104614811c548d5586cf90920`。并行浏览器验收通过双向消息与视频播放。切换和关闭旧公网 FRP 后，公网首页、健康和 WebSocket 均通过独立回读。后续家庭出口换 IP 时按私网隧道排查。[拓扑、回读与回退](../../DEPLOYMENT.md#mijiu-cloud-tailscale-ingress)
 
-## 当前生产主站为 2026.11.19.4（2026-11-19）
+## 此前主站版本 2026.11.19.4（2026-11-19）
 
-`ai.shui.click` 与 mijiu-server 的独立 AIX 均运行 `85de8c0bbee1cee0a97b7037f78f4ca6ceb47cea`（`2026.11.19.4`）。精确 main 全量 CI 通过。主站固定入口完成一次切换并返回 `DEPLOY_VERIFIED`，北京时间 **22:36:46** 独立取得 `READBACK_OK`。AIX 运行中模块摘要已核对，回环及公网健康均返回 204。YouTube 上线暂缓。[本批发布记录](../../RELEASING.md#release-x-article-reader-20261119-4)
+11 月 19 日当次发布后，`ai.shui.click` 与 mijiu-server 的独立 AIX 均运行 `85de8c0bbee1cee0a97b7037f78f4ca6ceb47cea`（`2026.11.19.4`）。精确 main 全量 CI 通过。主站固定入口完成一次切换并返回 `DEPLOY_VERIFIED`，北京时间 **22:36:46** 独立取得 `READBACK_OK`。AIX 运行中模块摘要已核对，回环及公网健康均返回 204。YouTube 上线暂缓。[本批发布记录](../../RELEASING.md#release-x-article-reader-20261119-4)
 
 生产隔离聊天已验收 X 长文卡片封面、阅读器正文与嵌入帖照片，以及原有双视频点播和切页清理。浏览器为桌面 Chrome 移动视口，物理 iPhone 待验证。
 
