@@ -19,18 +19,19 @@ export async function prepareLinkSourceDownload(session:VaultSession,clip:LinkCl
   const existing=(await listPendingLinkDownloads(session,signal)).find(row=>row.id===id);
   if(existing){
     const prior=await readCipherTransfer(existing.taskId);
-    if(prior&&!prior.expired){
+    if(prior && !prior.expired){
       if(prior.state==='cancelled')throw new DOMException('Download cancelled','AbortError');
-      return existing;
+      if(prior.state==='done'||prior.expiresAt>Date.now())return existing;
     }
-    // Expired source bytes restart with a new task, key and nonce prefix.
-    await deletePendingLinkDownload(session,id);
-    await discardCipherTransfer(existing.taskId);
   }
   const task=await createSourceCipherTransfer(session.vault.roomId,session.vault.identity.publicBundle.deviceId,id);
   const plan:PendingLinkDownload={kind:'link-source-v1',id,taskId:task.id,clip,share,created:Date.now(),
     key:toBase64Url(crypto.getRandomValues(new Uint8Array(32))),ivPrefix:toBase64Url(crypto.getRandomValues(new Uint8Array(8)))};
-  signal.throwIfAborted();await savePendingLinkDownload(session,plan);signal.throwIfAborted();return plan;
+  signal.throwIfAborted();
+  await savePendingLinkDownload(session,plan);
+  if(existing)await discardCipherTransfer(existing.taskId);
+  signal.throwIfAborted();
+  return plan;
 }
 export async function downloadLinkSource(session:VaultSession,clip:LinkClip,id:string,share:boolean,signal:AbortSignal,
   progress:(bytes:number,total:number)=>void):Promise<Blob|undefined> {

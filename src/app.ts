@@ -17152,7 +17152,7 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
     try{await work;}finally{if(this.mediaCleanup===work)this.mediaCleanup=undefined;}
   }
 
-  private async cancelStagedVideoUpload(clientMsgId:string): Promise<void> {
+  private async cancelStagedVideoUpload(clientMsgId:string): Promise<string | undefined> {
     const session=this.session,epoch=this.runtimeEpoch;
     if(!session)return;
     const privateItem=(await listLinkVideos(session,new AbortController().signal)).find(item=>item.id===clientMsgId||item.sendId===clientMsgId);
@@ -17178,6 +17178,7 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
     }
     for(const manifest of this.mediaUploads.get(clientMsgId)?.prepared?.manifests??[])blobIds.add(manifest.blobId);
     await this.cleanupLocalMedia(blobIds).catch(() => undefined);
+    return clientMsgId;
   }
 
   private async resumeStagedVideoUploads(): Promise<void> {
@@ -17278,7 +17279,12 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
         }
         this.renderMessages({ scroll: 'send' });
       },
-      cancelQueued: async ids => { for (const id of ids) await this.cancelStagedVideoUpload(id); },
+      cancelQueued: async id => {
+        const sendId = await this.cancelStagedVideoUpload(id);
+        if (!active() || !sendId) return;
+        this.mediaUploads.get(sendId)?.view.destroy();
+        this.mediaUploads.delete(sendId);
+      },
       queuedState: (id, text, phase, ratio) => {
         const label = this.linkVideoQueued.get(id)?.view.element.querySelector('.queued-link-video-state');
         if (label) {
@@ -17291,6 +17297,7 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
           if (ratio !== undefined) ring.style.setProperty('--media-load-progress', `${Math.floor(Math.max(0, Math.min(1, ratio)) * 100)}%`);
         }
       },
+      onResumeNext: () => this.openVideoDownloads(undefined,true),
       onDispose: () => {
         for (const draft of this.linkVideoQueued.values()) draft.view.element.remove();
         this.linkVideoQueued.clear(); this.videoDownloads = undefined;

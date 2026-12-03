@@ -131,7 +131,7 @@ try {
           if (url.hostname === 'video.twimg.com') {
             requests.push(url.hostname);
             if (init.method !== 'HEAD' && window.f?.failDownload) {
-              window.f.failDownload = false;
+              if (window.f.failDownload !== 'repeat') window.f.failDownload = false;
               return new Response('', {status:503});
             }
             if (init.method !== 'HEAD' && window.f?.gateDownload) {
@@ -206,6 +206,40 @@ try {
       assert.equal(await page.locator('.link-video-resume').count(), 0);
       assert.equal(await page.evaluate(async () => (await window.f.vault.listLinkVideos(window.f.session, window.f.signal)).length), 0);
       await page.evaluate(() => { delete window.f.resumeDownload; });
+      // An existing failed source must remain cancellable after automatic recovery.
+      await page.evaluate(async () => {
+        const { app, vault, session } = window.f;
+        const { createSourceCipherTransfer } = await import('/src/lib/cipher-transfer.ts');
+        for (const name of ['first','second']) {
+          const id = crypto.randomUUID();
+          const task = await createSourceCipherTransfer(session.vault.roomId, session.vault.identity.publicBundle.deviceId, id);
+          await vault.savePendingLinkDownload(session, {
+            kind:'link-source-v1', id, taskId:task.id, share:true, created:Date.now(),
+            clip:{ key:name, name:name+'.mp4', url:'https://video.twimg.com/test/'+name+'.mp4', duration:2 },
+            key:'fixture', ivPrefix:'fixture',
+          });
+        }
+        window.f.failDownload = 'repeat';
+        app.openVideoDownloads(undefined,true);
+      });
+      for (const remaining of [1,0]) {
+        await page.locator('.link-video-banner[data-tone="error"] button').click();
+        const name = await sheet.locator('.link-video-body strong').textContent();
+        const taskId = await page.evaluate(async name => {
+          const {vault, session, signal} = window.f;
+          return (await vault.listPendingLinkDownloads(session,signal)).find(row=>row.clip.name===name).taskId;
+        }, name);
+        await click('取消');
+        await expect.poll(() => page.evaluate(async id => {
+          const { session, signal, vault } = window.f;
+          const { readCipherTransfer } = await import('/src/lib/cipher-transfer.ts');
+          return [(await vault.listPendingLinkDownloads(session,signal)).length, (await readCipherTransfer(id)).state];
+        }, taskId)).toEqual([remaining, 'cancelled']);
+      }
+      await sheet.waitFor({state:'detached'});
+      await page.evaluate(() => {window.f.failDownload = false;});
+      await page.evaluate(() => window.f.recreate());
+      assert.equal(await page.locator('.link-video-banner,.queued-link-video-state').count(),0);
       await page.locator('#open-chat-tools').click();
       await page.locator('#open-link-video').click();
       await sheet.getByRole('textbox').fill('https://x.com/demo/status/123');

@@ -221,6 +221,19 @@ async function popupDownload(browser, origin, engine, share) {
         const clip={key:'pending-'+id,name:'resumed.mp4',url:'https://video.twimg.com/popup-resumed.mp4',duration:2};
         const plan=await prepareLinkSourceDownload(f.session,clip,id,true,f.signal);
         if(!plan)throw Error('The resume regression requires a real worker source plan');
+        // Recent activity keeps the plan in storage even if its worker lifetime expired.
+        const db = await new Promise(resolve => {
+          const request = indexedDB.open('quiet-room-cipher-transfers-v1',1);
+          request.onsuccess = () => resolve(request.result);
+        });
+        await new Promise((resolve,reject) => {
+          const tx = db.transaction('tasks','readwrite'), store = tx.objectStore('tasks');
+          const request = store.get(plan.taskId);
+          request.onsuccess = () => store.put({...request.result, state:'paused', expiresAt:Date.now()-1});
+          tx.oncomplete = resolve;
+          tx.onabort = () => reject(tx.error);
+        });
+        db.close();
         f.resume={id,updates:[],queued:[],sent:[]};
         const root=document.querySelector('#app');
         root.innerHTML='<section class="chat-shell"><div class="system-notices"></div></section>';
