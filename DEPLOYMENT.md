@@ -691,7 +691,8 @@ also rejects an expired key at consumption time. The publisher bounds the comple
 for the command. Its result documentation describes UTF-8 output and shows an encoded example.
 Either representation must contain both markers bound to the current phase and invocation before
 the publisher validates the certificate, deployment receipt or readback fields. A release
-requires Python 3 and OpenSSL with CMS support on the target. Failure to prepare or decrypt the
+requires Python 3.6 or later and OpenSSL with CMS support on the target. The preflight records
+the target Python version in the redacted receipt. Failure to prepare or decrypt the
 recipient stops the workflow before the helper can start. A bounded ZIP range reader streams the
 image directly into the installed helper; it writes no ZIP or gzip staging copy on the host.
 Docker image storage/import overhead and cold backups still require capacity. Existing disk

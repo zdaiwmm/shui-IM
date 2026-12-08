@@ -1,7 +1,13 @@
+import contextlib
 import hashlib
 import importlib.util
 import io
 import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+from unittest.mock import patch
 import zipfile
 
 spec = importlib.util.spec_from_file_location('stream', 'scripts/server-image-stream.py')
@@ -52,4 +58,46 @@ for method in (0, 8):
     rejected(lambda: module.inspect_archive(bad, manifest))
 for url in ('http://example.blob.core.windows.net/a', 'https://evil.example/a', 'https://a.blob.core.windows.net@evil.example/a', 'https://a.blob.core.windows.net:8443/a'):
     rejected(lambda: module.validate_url(url))
+# The target supports Python 3.6. Its pipe capture and unlink calls must
+# also work on a newer CI runner without relying on later-only options.
+real_run = subprocess.run
+real_unlink = Path.unlink
+
+
+def run36(*args, **kwargs):
+    assert 'capture_output' not in kwargs
+    return real_run(*args, **kwargs)
+
+
+def unlink36(path):
+    return real_unlink(path)
+
+
+with tempfile.TemporaryDirectory() as directory:
+    root = Path(directory)
+    expired = root / 'expired.pem'
+    expired.touch()
+    os.utime(str(expired), (1, 1))
+    key = root / 'recipient.pem'
+    certificate = root / 'public.crt'
+    payload = {'url': 'synthetic ticket'}
+    with patch.object(subprocess, 'run', run36), patch.object(Path, 'unlink', unlink36):
+        with certificate.open('w') as out, contextlib.redirect_stdout(out):
+            module.create_recipient(key)
+        assert not expired.exists() and key.is_file()
+        envelope = subprocess.check_output(['openssl', 'cms', '-encrypt', '-binary', '-outform', 'PEM',
+                                            '-aes256', '-recip', str(certificate),
+                                            '-keyopt', 'rsa_padding_mode:oaep', '-keyopt', 'rsa_oaep_md:sha256'],
+                                           input=json.dumps(payload).encode())
+        assert module.open_ticket(key, envelope) == payload and not key.exists()
+        # Never mask the key-generation error during cleanup.
+        with patch.object(subprocess, 'run', side_effect=subprocess.CalledProcessError(1, 'openssl')):
+            try:
+                module.create_recipient(key)
+            except subprocess.CalledProcessError:
+                pass
+            else:
+                raise AssertionError('Failed recipient generation accepted')
+            assert not key.exists()
+
 print('SERVER_STREAM_TESTS_OK')

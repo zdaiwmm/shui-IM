@@ -4,6 +4,7 @@ Executed as the existing administrator by the protected cloud workflow. The
 installed root helper independently verifies checksum/image and holds the lock.
 Never print the signed URL, exception text from HTTP, or the input payload.
 """
+from contextlib import suppress
 import hashlib
 import io
 import json
@@ -201,16 +202,19 @@ def key_directory():
 
 def create_recipient(key):
     for pending in key.parent.glob('*.pem'):
-        if time.time() - pending.stat().st_mtime > KEY_LIFETIME:
-            pending.unlink(missing_ok=True)
+        with suppress(FileNotFoundError):
+            if time.time() - pending.stat().st_mtime > KEY_LIFETIME:
+                pending.unlink()
     with os.fdopen(os.open(key, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb') as private:
         try:
             result = subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:3072', '-nodes',
                                      '-keyout', '/dev/fd/' + str(private.fileno()), '-outform', 'PEM',
                                      '-subj', '/CN=quiet-room-transfer', '-days', '1'],
-                                    pass_fds=(private.fileno(),), capture_output=True, timeout=30, check=True)
+                                    pass_fds=(private.fileno(),), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    timeout=30, check=True)
         except BaseException:
-            key.unlink(missing_ok=True)
+            with suppress(FileNotFoundError):
+                key.unlink()
             raise
     sys.stdout.buffer.write(result.stdout)
 
@@ -224,7 +228,7 @@ def open_ticket(key, envelope):
             raise ValueError('Expired ticket recipient')
         result = subprocess.run(['openssl', 'cms', '-decrypt', '-binary', '-inform', 'PEM',
                                  '-inkey', '/dev/fd/' + str(private.fileno())],
-                                pass_fds=(private.fileno(),), input=envelope, capture_output=True,
+                                pass_fds=(private.fileno(),), input=envelope, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 timeout=10, check=True)
     return json.loads(result.stdout)
 
