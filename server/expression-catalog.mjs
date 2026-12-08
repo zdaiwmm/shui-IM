@@ -23,6 +23,13 @@ function query(body) {
     || body.keyword.length > 80 || /[\u0000-\u001f]/.test(body.keyword)
     || !Number.isSafeInteger(body.page) || body.page < 1 || body.page > 1000) fail('MEME_INVALID_QUERY');
 }
+function decodeUpload(data, available) {
+  if (typeof data !== 'string' || data.length > 70 * 1024 * 1024 || !/^[A-Za-z0-9+/]*={0,2}$/.test(data)) fail('MEME_INVALID_QUERY');
+  if (Buffer.byteLength(data, 'base64') > available) fail('MEME_TOO_LARGE');
+  const bytes = Buffer.from(data, 'base64');
+  if (bytes.toString('base64') !== data) fail('MEME_INVALID_QUERY');
+  return bytes;
+}
 function metadata(body) {
   if (!body || typeof body.title !== 'string' || !body.title.trim() || body.title.length > 120
     || typeof body.tags !== 'string' || body.tags.length > 2048
@@ -320,30 +327,39 @@ export function createExpressionCatalog({ dataDir, fetchResource = fetchMemeReso
       const packageUpload = body.files.length === 1 && typeof body.files[0]?.name === 'string' && /\.wastickers$/i.test(body.files[0].name);
       const kind = packageUpload ? 'stickers' : body.kind;
       if (!['gifs', 'stickers'].includes(kind) || (kind === 'gifs' && body.files.length !== 1)) fail('MEME_INVALID_QUERY');
-      if (packageUpload) {
-        const data = body.files[0].data;
-        if (typeof data !== 'string' || data.length > 70 * 1024 * 1024
-          || !/^[A-Za-z0-9+/]*={0,2}$/.test(data)) fail('MEME_INVALID_QUERY');
-        const packageBytes = Buffer.from(body.files[0].data, 'base64');
-        if (packageBytes.toString('base64') !== data) fail('MEME_INVALID_QUERY');
-        const parsed = await parseWastickers(packageBytes);
-        body = { ...body, title: parsed.title || body.title, files: parsed.files.map(file => ({ data: file.bytes.toString('base64') })) };
-      }
       if (closing) fail('MEME_BUSY');
-      const status = body.status === 'published' ? 'published' : 'pending';
-      metadata({ ...body, status });
-      const files = body.files.map(file => {
-        if (!file || typeof file.data !== 'string' || file.data.length > 70 * 1024 * 1024
-          || !/^[A-Za-z0-9+/]*={0,2}$/.test(file.data)) fail('MEME_INVALID_QUERY');
-        const bytes = Buffer.from(file.data, 'base64');
-        if (bytes.toString('base64') !== file.data) fail('MEME_INVALID_QUERY');
-        if (kind === 'gifs' && !publicStickerAnimated(bytes)) fail('MEME_INVALID_IMAGE');
-        return { bytes, title: body.title.trim() };
-      });
-      if (files.reduce((sum, file) => sum + file.bytes.length, 0) > (packageUpload ? MAX_PACK : MAX_IMAGE)) fail('MEME_TOO_LARGE');
-      const id = randomUUID();
-      put({ id, kind, title: body.title.trim(), tags: body.tags, author: '管理员上传', source: '手动上传', autoHide: Boolean(body.autoHide) }, files, { status });
-      return service.detail(id);
+      // Do not queue already-buffered admin uploads behind background jobs.
+      const reservation = packageUpload ? STICKER_JOB_BYTES : GIF_JOB_BYTES;
+      const { used, waiting, limit } = acquisitionBudget.snapshot();
+      if (waiting || used + reservation > limit) fail('MEME_BUSY');
+      const release = await acquisitionBudget.acquire(reservation);
+      try {
+        const status = body.status === 'published' ? 'published' : 'pending';
+        let title = body.title;
+        let originals;
+        if (packageUpload) {
+          const parsed = await parseWastickers(decodeUpload(body.files[0].data, MAX_PACK));
+          title = parsed.title || title;
+          originals = parsed.files.map(file => file.bytes);
+        } else {
+          let available = MAX_IMAGE;
+          originals = body.files.map(file => {
+            const bytes = decodeUpload(file?.data, available);
+            available -= bytes.length;
+            return bytes;
+          });
+        }
+        if (closing) fail('MEME_BUSY');
+        metadata({ ...body, title, status });
+        if (packageUpload && originals.reduce((sum, bytes) => sum + bytes.length, 0) > MAX_PACK) fail('MEME_TOO_LARGE');
+        if (kind === 'gifs' && !publicStickerAnimated(originals[0])) fail('MEME_INVALID_IMAGE');
+        const id = randomUUID();
+        const files = originals.map(bytes => ({ bytes, title: title.trim() }));
+        put({ id, kind, title: title.trim(), tags: body.tags, author: '管理员上传', source: '手动上传', autoHide: Boolean(body.autoHide) }, files, { status });
+        return service.detail(id);
+      } finally {
+        release();
+      }
     },
     preview(id, position) {
       get(id); const item = db.prepare('SELECT hash FROM items WHERE entry=? AND position=?').get(id, position) ?? fail('MEME_NOT_FOUND');
