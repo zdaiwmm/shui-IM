@@ -23,11 +23,15 @@ plain_http() {
         -e '/ssl_certificate\|include \/etc\/letsencrypt\|ssl_dhparam/d' "$1"
 }
 plain_http deploy/nginx-ai.shui.click.conf > "$work/main.conf"
+for admin_site in admin.shui.click admin.mijiu.cloud; do
+    plain_http "deploy/nginx-$admin_site.conf" > "$work/$admin_site.conf"
+done
 cat > "$work/proxies.conf" <<CONF
 events {}
 http {
     access_log off;
     include $work/main.conf;
+    include $work/admin.*.conf;
     # Tokyo's public API forwards through the FRP loopback listener to home.
     server { listen 127.0.0.1:18443; server_name mijiu.cloud;
         location ^~ /api/ {
@@ -41,6 +45,7 @@ http {
         location / { proxy_set_header Host \$host; proxy_set_header X-Forwarded-For \$http_x_forwarded_for; proxy_pass http://127.0.0.1:18085; }
     }
     server { listen 127.0.0.1:8080; client_max_body_size 9m;
+        add_header Cache-Control public always;
         location / { return 200 '\$request_method \$host \$content_length'; }
     }
 }
@@ -80,4 +85,23 @@ for site in ai.shui.click mijiu.cloud; do
     check POST "$follow" 8192 503
     rm "$work/maintenance"
     echo "$site: request boundaries and maintenance passed"
+done
+
+for site in admin.shui.click admin.mijiu.cloud; do
+    check_admin() {
+        status=$(curl -sS --max-time 5 -D "$work/headers" -o /dev/null -w '%{http_code}' \
+            -H "Host: $site" "http://127.0.0.1:18443$1")
+        [ "$status" = "$2" ]
+        tr -d '\r' < "$work/headers" > "$work/normalized"
+        grep -Fxiq 'Strict-Transport-Security: max-age=31536000' "$work/normalized"
+        [ "$(grep -ic '^Cache-Control:' "$work/normalized")" = 1 ]
+        grep -Fxiq 'Cache-Control: no-store' "$work/normalized"
+    }
+    check_admin / 200
+    check_admin /admin-api/expressions 200
+    check_admin /ws 404
+    touch "$work/maintenance"
+    check_admin /admin-api/expressions 503
+    rm "$work/maintenance"
+    echo "$site: HSTS and no-store passed"
 done
