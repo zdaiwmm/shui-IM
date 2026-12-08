@@ -57,8 +57,39 @@ export async function verifyArchiveCheckpoints(page) {
     if(!retireFailed||!retireAborted||owner.vault.archiveState.cursor!==0||JSON.stringify(await v.loadArchiveCheckpoint(owner,reference))!==JSON.stringify(object))throw Error('Aborted retirement lost checkpoint or advanced cursor');
     // Both recovery storage transitions clear preferences: keep their carried
     // checkpoint self-contained rather than leaving a dangling local reference.
+    const scope = owner.vault.localDataScope ?? owner.vault.roomId;
+    const scopes = [scope, `${scope}:private:media`, `${scope}:peer`];
+    async function scopedFixture(seed) {
+      const db = await new Promise((resolve, reject) => {
+        const r = indexedDB.open('quiet-room');
+        r.onsuccess = () => resolve(r.result);
+        r.onerror = () => reject(r.error);
+      });
+      try {
+        const counts = [];
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction(['privateCatalog', 'mediaChunks'], seed ? 'readwrite' : 'readonly');
+          for (const name of tx.objectStoreNames) {
+            const store = tx.objectStore(name);
+            for (const roomId of scopes) {
+              const id = `${roomId}:fixture`;
+              if (seed) store.put({ id, roomId, ciphertext: 'fixture' });
+              else {
+                const request = store.count(id);
+                request.onsuccess = () => counts.push(request.result);
+              }
+            }
+          }
+          tx.oncomplete = resolve;
+          tx.onabort = () => reject(tx.error);
+        });
+        if (!seed && counts.join() !== '0,0,1,0,0,1') throw Error('Room-scoped private cleanup failed');
+      } finally { db.close(); }
+    }
+    await scopedFixture(true);
     owner.vault.pendingRecovery={};await v.saveVault(owner);
     await v.withVaultMutation(owner,mutation=>v.finishVaultRecovery(owner,{...owner.vault,pendingRecovery:undefined},mutation));
+    await scopedFixture(false);
     if(owner.vault.archiveState.preparing.next.v!==2)throw Error('Recovery retained a deleted local reference');
     await v.compactRoomArchiveState(owner);
     owner.vault.pendingJointRecovery={preserveHistory:true};await v.saveVault(owner);
@@ -81,6 +112,9 @@ export async function verifyArchiveCheckpoints(page) {
     await v.deleteNewRoomLocal(repaired);
     let deleted=false;try{await v.loadArchiveCheckpoint(repaired,repaired.vault.archiveState.preparing.next);}catch{deleted=true;}
     if(!deleted)throw Error('Local room deletion retained checkpoint data');
+    await scopedFixture(true);
+    await v.clearLocalBrowserData(owner);
+    await scopedFixture(false);
     return {abort:true,reopen:true,missing:true,tamper:true,slotIsolation:true,repair:true,retired:true,deleted:true};
   });
 }

@@ -1140,26 +1140,35 @@ export async function deleteSpaceVault(session: VaultSession): Promise<void> {
   });
 }
 
+const ROOM_SCOPED_STORES = ['history', 'galleryHistory', 'restoredGallery', 'mediaCacheEntries', 'mediaChunks',
+  'outbox', 'receiptOutbox', 'uploads', 'preferences', 'memeFavorites', 'privateArchive', 'privateMedia',
+  'privateArchiveStaging', 'privateCatalog', 'linkVideos', 'linkVideoParts'];
+
+function deleteRoomScopedRecords(tx: IDBTransaction, scope: string): void {
+  const privatePrefix = `${scope}:private:`;
+  for (const name of ROOM_SCOPED_STORES) {
+    const store = tx.objectStore(name);
+    const request = store.index('roomId').openKeyCursor(IDBKeyRange.bound(scope, `${privatePrefix}\uffff`));
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return;
+      if (cursor.key === scope || String(cursor.key).startsWith(privatePrefix)) store.delete(cursor.primaryKey);
+      cursor.continue();
+    };
+  }
+}
+
 /** Remove room-scoped browser data while keeping the current vault record. */
 export async function clearLocalBrowserData(session: VaultSession): Promise<void> {
   await withVaultLifecycle(async () => {
     const database = await openDatabase();
     await new Promise<void>((resolve, reject) => {
-      const stores = ['history', 'galleryHistory', 'restoredGallery', 'mediaCacheEntries', 'mediaChunks', 'outbox', 'receiptOutbox', 'uploads', 'preferences', 'memeFavorites', 'privateArchive', 'privateMedia', 'privateArchiveStaging', 'linkVideos', 'linkVideoParts'];
-      const tx = database.transaction(['vault', ...stores], 'readwrite');
+      const tx = database.transaction(['vault', ...ROOM_SCOPED_STORES], 'readwrite');
       const current = tx.objectStore('vault').get(vaultSpaceId(session.stored));
       current.onsuccess = () => {
         if (!sameStoredVault(current.result, session.stored)) tx.abort();
       };
-      for (const name of stores) {
-        const request = tx.objectStore(name).index('roomId').openKeyCursor(IDBKeyRange.bound(localDataScope(session.vault), `${localDataScope(session.vault)}\uffff`));
-        request.onsuccess = () => {
-          const cursor = request.result;
-          if (!cursor) return;
-          tx.objectStore(name).delete(cursor.primaryKey);
-          cursor.continue();
-        };
-      }
+      deleteRoomScopedRecords(tx, localDataScope(session.vault));
       tx.oncomplete = () => { database.close(); resolve(); };
       tx.onabort = () => { database.close(); reject(tx.error ?? new Error(uiLiteral('本地数据清理失败'))); };
       tx.onerror = () => reject(tx.error ?? new Error(uiLiteral('本地数据清理失败')));
@@ -2386,11 +2395,9 @@ export async function loadHistoryPage(
     };
     request.onerror = () => reject(request.error);
     tx.onerror = () => reject(tx.error);
-    tx.oncomplete = () => {
-      database.close();
-      resolve(collected.sort((left, right) => left.seq - right.seq));
-    };
-  });
+    tx.onabort = () => reject(tx.error ?? new DOMException('Local history read aborted', 'AbortError'));
+    tx.oncomplete = () => resolve(collected.sort((left, right) => left.seq - right.seq));
+  }).finally(() => database.close());
   return decryptHistoryRecords(session, records, signal);
 }
 
@@ -3285,19 +3292,9 @@ export async function finishVaultRecovery(session: VaultSession, nextVault: Vaul
   const nextStored: StoredPlatformVault | StoredPasswordVault = { ...session.stored, payload: await encryptPayload(nextVault, session.key) };
   const database = await openDatabase();
   await new Promise<void>((resolve, reject) => {
-    const stores = ['vault', 'history', 'galleryHistory', 'restoredGallery', 'mediaCacheEntries', 'mediaChunks', 'outbox', 'receiptOutbox', 'uploads', 'preferences', 'memeFavorites', 'privateArchive', 'privateMedia', 'privateArchiveStaging', 'linkVideos', 'linkVideoParts'];
-    const tx = database.transaction(stores, 'readwrite');
+    const tx = database.transaction(['vault', ...ROOM_SCOPED_STORES], 'readwrite');
     putCurrentVault(tx, nextStored, session.stored);
-    for (const name of stores.slice(1)) {
-      const store = tx.objectStore(name);
-      const request = store.index('roomId').openKeyCursor(IDBKeyRange.only(localDataScope(nextVault)));
-      request.onsuccess = () => {
-        const cursor = request.result;
-        if (!cursor) return;
-        store.delete(cursor.primaryKey);
-        cursor.continue();
-      };
-    }
+    deleteRoomScopedRecords(tx, localDataScope(nextVault));
     tx.oncomplete = () => { database.close(); session.vault = nextVault; session.stored = nextStored; resolve(); };
     tx.onabort = () => { database.close(); reject(tx.error ?? new Error(uiLiteral('恢复本机事务失败'))); };
     tx.onerror = () => reject(tx.error ?? new Error(uiLiteral('恢复本机事务失败')));
@@ -3699,17 +3696,13 @@ export async function deleteNewRoomLocal(session:VaultSession, directory?: {owne
     if(directory&&!ownsVaultMutation(directory.owner,directory.mutation))throw staleVaultError();
     const database=await openDatabase(),scope=localDataScope(session.vault);
     await new Promise<void>((resolve,reject)=>{
-      const names=['history','galleryHistory','restoredGallery','mediaCacheEntries','mediaChunks','outbox','receiptOutbox','uploads','preferences','memeFavorites','privateArchive','privateMedia','privateArchiveStaging','privateCatalog','linkVideos', 'linkVideoParts'];
-      const tx=database.transaction(['vault','spaces',...names],'readwrite');
+      const tx=database.transaction(['vault','spaces',...ROOM_SCOPED_STORES],'readwrite');
       if(directory){const owner=tx.objectStore('vault').get(vaultSpaceId(directory.owner.stored));owner.onsuccess=()=>{if(!sameStoredVault(owner.result,directory.owner.stored))tx.abort();else tx.objectStore('spaces').put(directory.value,directory.id);};}
       const request=tx.objectStore('vault').get(vaultSpaceId(session.stored));
       request.onsuccess=()=>{
         if(!sameStoredVault(request.result,session.stored)){tx.abort();return;}
         tx.objectStore('vault').delete(vaultSpaceId(session.stored));
-        for(const name of names){
-          const cursor=tx.objectStore(name).index('roomId').openKeyCursor(IDBKeyRange.bound(scope,`${scope}\uffff`));
-          cursor.onsuccess=()=>{const item=cursor.result;if(!item)return;if(item.key===scope||String(item.key).startsWith(`${scope}:private:`))tx.objectStore(name).delete(item.primaryKey);item.continue();};
-        }
+        deleteRoomScopedRecords(tx,scope);
       };
       tx.oncomplete=()=>{database.close();resolve();};tx.onabort=()=>{database.close();reject(tx.error??staleVaultError());};
     });

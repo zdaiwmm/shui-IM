@@ -633,12 +633,7 @@ export async function startServer(options = {}) {
         if (!allowRequest(request,'browser-access-poll',30)) { json(request,response,429,{error:'请稍后重试'}); return; }
         const body=JSON.parse((await readBody(request,40000)).toString('utf8'));
         if(!Array.isArray(body.mailboxes)||body.mailboxes.length>256) throw new Error('INVALID_BROWSER_ACCESS');
-        const results=[];
-        for(const m of body.mailboxes) {
-          try { results.push({id:m.id,...store.browserAccess.mail(m.id,m.token,null,'list')}); }
-          catch { /* A revoked or unknown capability cannot disclose another inbox. */ }
-        }
-        json(request,response,200,{results});return;
+        json(request,response,200,{results:store.browserAccess.poll(body.mailboxes)});return;
       }
       const accessMail = pathname.match(/^\/api\/browser-access\/([A-Za-z0-9_-]{43})(?:\/([a-f0-9-]{36}))?$/i);
       if (accessMail && ['GET','POST','DELETE','PUT'].includes(request.method)) {
@@ -1235,7 +1230,7 @@ export async function startServer(options = {}) {
       if (request.method === 'POST' && claimRepairLinkMatch) {
         const body = await readJson(request);
         if (body.candidateProof!==undefined&&(typeof body.candidateProof!=='string'||!/^[-_A-Za-z0-9]{43}$/.test(body.candidateProof)))throw new Error('INVALID_REPAIR_LINK');
-        if (typeof body.secret !== 'string' || body.secret.length < 32 || body.secret.length > 512 || !validatePublicBundle(body.bundle) || !body.bundle.mlsKeyPackage || typeof body.deviceAccessToken !== 'string' || body.deviceAccessToken.length < 32 || !validDeviceMetadata(body.deviceName, body.capabilities ?? [])) {
+        if (typeof body.secret !== 'string' || body.secret.length < 32 || body.secret.length > 512 || !validatePublicBundle(body.bundle) || !body.bundle.mlsKeyPackage || typeof body.deviceAccessToken !== 'string' || body.deviceAccessToken.length < 32 || body.deviceAccessToken.length > 512 || !validDeviceMetadata(body.deviceName, body.capabilities ?? [])) {
           json(request, response, 400, { error: 'INVALID_REPAIR_LINK' }); return;
         }
         const claimed = store.claimRepairLink(claimRepairLinkMatch[1], body.secret, body.bundle, body.deviceAccessToken, body.deviceName.trim(), body.capabilities ?? [], body.candidateProof);
@@ -2050,6 +2045,8 @@ export async function startServer(options = {}) {
     try {
 
       store.cleanupExpiredDeviceLinks();
+      store.cleanupExpiredRepairLinks();
+      store.personalDevices.sweep();
       store.browserAccess.sweep();
       store.cleanupExpiredRecoveryRequests();
     } catch (error) {

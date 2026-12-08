@@ -287,7 +287,9 @@ export async function createStore({
   }
   if (!hasColumn(db, 'members', 'status')) {
     db.exec('PRAGMA foreign_keys = OFF');
-    db.exec(`BEGIN IMMEDIATE;
+    let migrationError;
+    try {
+      db.exec(`BEGIN IMMEDIATE;
       CREATE TABLE members_v2 (
         room_id TEXT NOT NULL REFERENCES rooms(room_id) ON DELETE CASCADE,
         device_id TEXT NOT NULL,
@@ -318,7 +320,20 @@ export async function createStore({
       DROP TABLE members;
       ALTER TABLE members_v2 RENAME TO members;
       COMMIT;`);
-    db.exec('PRAGMA foreign_keys = ON');
+    } catch (error) {
+      migrationError = error;
+    }
+    try {
+      if (db.isTransaction) db.exec('ROLLBACK');
+      db.exec('PRAGMA foreign_keys = ON');
+      if (db.prepare('PRAGMA foreign_keys').get().foreign_keys !== 1) throw new Error('FOREIGN_KEYS_DISABLED');
+    } catch (error) {
+      migrationError ??= error;
+    }
+    if (migrationError) {
+      db.close();
+      throw migrationError;
+    }
   }
   const receiptsSchema = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'receipts'").get()?.sql ?? '';
   if (!receiptsSchema.includes('UNIQUE(room_id, client_msg_id, receiver_id)')) {
@@ -414,6 +429,7 @@ export async function createStore({
     memberCount: db.prepare("SELECT COUNT(*) AS count FROM members WHERE room_id = ? AND status = 'active'"),
     memberCountForRole: db.prepare("SELECT COUNT(*) AS count FROM members WHERE room_id = ? AND role = ? AND status = 'active'"),
     memberReservationCountForRole: db.prepare("SELECT COUNT(*) AS count FROM members WHERE room_id = ? AND role = ? AND status IN ('pending', 'active')"),
+    candidateHash: db.prepare('SELECT access_hash FROM members WHERE room_id = ? AND device_id = ?'),
     memberByToken: db.prepare("SELECT device_id FROM members WHERE room_id = ? AND access_hash = ? AND status = 'active'"),
     memberByIdAndToken: db.prepare("SELECT device_id FROM members WHERE room_id = ? AND device_id = ? AND access_hash = ? AND status = 'active'"),
     touchMember: db.prepare("UPDATE members SET last_seen_at = ? WHERE room_id = ? AND device_id = ? AND status = 'active'"),
@@ -841,6 +857,7 @@ export async function createStore({
     if (chamberInvitations.exists(roomId)) throw new Error('PERSONAL_IDENTITY_REQUIRED');
     cleanupExpiredRecoveryRequests();
     cleanupExpiredDeviceLinks(nowIso());
+    cleanupExpiredRepairLinks();
     const room = statements.room.get(roomId);
     const authorizer = getMember(roomId, authorizerId);
     if (!room || room.protocol !== 'mls-rfc9420') throw new Error('PROTOCOL_MISMATCH');
@@ -854,9 +871,18 @@ export async function createStore({
     return publicDeviceLink(statements.deviceLink.get(linkId));
   }
 
+  function matchesClaimedCandidate(roomId, bundle, token, member) {
+    if (!member || member.status !== 'pending' || !validToken(token)) return false;
+    const hash = statements.candidateHash.get(roomId, bundle.deviceId)?.access_hash;
+    return hash && hash.length === 32 && timingSafeEqual(hash, hashToken(token)) &&
+      canonicalStringify({ deviceId: member.deviceId, encryptionKey: member.encryptionKey,
+        signingKey: member.signingKey, mlsKeyPackage: member.mlsKeyPackage }) === canonicalStringify(bundle);
+  }
+
   function claimDeviceLink(linkId, secret, bundle, accessToken, deviceName, capabilities = [], candidateProof) {
     cleanupExpiredRecoveryRequests();
     cleanupExpiredDeviceLinks(nowIso());
+    cleanupExpiredRepairLinks();
     db.exec('BEGIN IMMEDIATE');
     try {
       const link = statements.deviceLink.get(linkId);
@@ -868,12 +894,8 @@ export async function createStore({
       if (link.claimed_device_id) {
         if (link.claimed_device_id !== bundle.deviceId) throw new Error('DEVICE_LINK_CLAIMED');
         const existing = getMember(link.room_id, bundle.deviceId);
-        if (!existing || (existing.joinProof??undefined)!==candidateProof || !timingSafeEqual(Buffer.from(db.prepare('SELECT access_hash FROM members WHERE room_id = ? AND device_id = ?').get(link.room_id,bundle.deviceId).access_hash),hashToken(accessToken)) || canonicalStringify({
-          deviceId: existing.deviceId,
-          encryptionKey: existing.encryptionKey,
-          signingKey: existing.signingKey,
-          mlsKeyPackage: existing.mlsKeyPackage,
-        }) !== canonicalStringify(bundle)) throw new Error('DEVICE_LINK_CLAIMED');
+        if ((existing?.joinProof ?? undefined) !== candidateProof ||
+            !matchesClaimedCandidate(link.room_id, bundle, accessToken, existing)) throw new Error('DEVICE_LINK_CLAIMED');
         db.exec('COMMIT');
         return { link: publicDeviceLink(link), state: roomState(link.room_id) };
       }
@@ -960,6 +982,7 @@ export async function createStore({
 
   function repairLinkRow(linkId) { return db.prepare('SELECT * FROM repair_links WHERE link_id = ?').get(linkId); }
   function claimRepairLink(linkId, secret, bundle, accessToken, deviceName, capabilities = [], candidateProof) {
+    if (!validToken(accessToken)) throw new Error('INVALID_REPAIR_LINK');
     cleanupExpiredRepairLinks(nowIso());
     db.exec('BEGIN IMMEDIATE');
     try {
@@ -970,7 +993,10 @@ export async function createStore({
       const source = getMember(link.room_id, link.source_device_id);
       if (!source || source.status !== 'active') throw new Error('REPAIR_SOURCE_UNAVAILABLE');
       if (link.claimed_device_id) {
-        if (link.claimed_device_id !== bundle.deviceId || (link.candidate_proof??undefined)!==candidateProof || !timingSafeEqual(statements.member.get(link.room_id,bundle.deviceId).access_hash,hashToken(accessToken))) throw new Error('REPAIR_LINK_CLAIMED');
+        if (link.claimed_device_id !== bundle.deviceId || (link.candidate_proof ?? undefined) !== candidateProof ||
+            !matchesClaimedCandidate(link.room_id, bundle, accessToken, getMember(link.room_id, bundle.deviceId))) {
+          throw new Error('REPAIR_LINK_CLAIMED');
+        }
         db.exec('COMMIT');
         return { link: publicRepairLink(link), state: roomState(link.room_id) };
       }
@@ -994,12 +1020,21 @@ export async function createStore({
   }
 
   function cleanupExpiredRepairLinks(cutoffIso = nowIso()) {
-    const rows = db.prepare('SELECT * FROM repair_links WHERE used_at IS NULL AND expires_at <= ?').all(cutoffIso);
-    for (const row of rows) {
-      if (row.claimed_device_id) statements.deletePendingLinkedMember.run(row.room_id, row.claimed_device_id, row.initiator_id);
-      db.prepare('DELETE FROM repair_links WHERE link_id = ? AND used_at IS NULL').run(row.link_id);
+    const isExpired = 'used_at IS NULL AND expires_at <= ?';
+    if (!db.prepare(`SELECT 1 FROM repair_links WHERE ${isExpired} LIMIT 1`).get(cutoffIso)) return 0;
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const rows = db.prepare(`SELECT room_id, claimed_device_id, initiator_id FROM repair_links WHERE ${isExpired}`).all(cutoffIso);
+      for (const row of rows) {
+        if (row.claimed_device_id) statements.deletePendingLinkedMember.run(row.room_id, row.claimed_device_id, row.initiator_id);
+      }
+      const removed = db.prepare(`DELETE FROM repair_links WHERE ${isExpired}`).run(cutoffIso).changes;
+      db.exec('COMMIT');
+      return removed;
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
     }
-    return rows.length;
   }
 
   function cleanupExpiredDeviceLinks(cutoffIso = nowIso()) {
@@ -1777,6 +1812,7 @@ export async function createStore({
     blobStatus,
     cleanupExpiredBlobs,
     cleanupExpiredDeviceLinks,
+    cleanupExpiredRepairLinks,
     cleanupOrphanRooms,
     completeBlob,
     createBlob,
