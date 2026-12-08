@@ -3803,15 +3803,39 @@ export async function storeLinkVideo(session: VaultSession, meta: SavedLinkVideo
   const pendingKey = pendingPrefix + meta.id;
   const partsFor = (id: string) => IDBKeyRange.bound(id + ':', id + ':\uffff');
   async function discard(id: string, marker: string, owner?: string) {
-    await transaction('linkVideoParts','readwrite',store => {
-      const guard = store.get(marker);
-      guard.onsuccess = () => {
-        if (!guard.result || (owner && guard.result.attempt !== owner)) return;
-        store.delete(partsFor(id));
-        store.delete(marker);
-      };
-      return guard;
-    });
+    const db = await openDatabase();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(['linkVideos', 'linkVideoParts'], 'readwrite');
+        const store = tx.objectStore('linkVideoParts');
+        const published = tx.objectStore('linkVideos').getKey(id);
+        const guard = store.get(marker);
+        guard.onsuccess = () => {
+          if (!guard.result || (owner && guard.result.attempt !== owner)) return;
+          if (published.result === undefined) store.delete(partsFor(id));
+          store.delete(marker);
+        };
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => reject(tx.error ?? staleVaultError());
+      });
+    } finally { db.close(); }
+  }
+  async function reserve(): Promise<StoredLocalRecord | undefined> {
+    const db = await openDatabase();
+    try {
+      const expected = currentVault();
+      return await new Promise<StoredLocalRecord | undefined>((resolve, reject) => {
+        const tx = db.transaction(['vault', 'linkVideos', 'linkVideoParts'], 'readwrite');
+        const guard = tx.objectStore('vault').get(slot);
+        guard.onsuccess = () => { if (!sameStoredVault(guard.result, expected)) tx.abort(); };
+        const published = tx.objectStore('linkVideos').get(record.id);
+        published.onsuccess = () => {
+          if (!published.result) tx.objectStore('linkVideoParts').add({ id: pendingKey, roomId: scope, attempt });
+        };
+        tx.oncomplete = () => resolve(published.result);
+        tx.onabort = () => reject(tx.error ?? staleVaultError());
+      });
+    } finally { db.close(); }
   }
   function requireMarker(store: IDBObjectStore) {
     const guard = store.get(pendingKey);
@@ -3832,7 +3856,12 @@ export async function storeLinkVideo(session: VaultSession, meta: SavedLinkVideo
     currentVault();
     const previous = (await listLinkVideos(session, signal)).find(item => item.key === meta.key);
     if (previous) return previous;
-    await transaction('linkVideoParts','readwrite',store => store.add({id:pendingKey,roomId:scope,attempt}),stageGuard());
+    const published = await reserve();
+    if (published) {
+      const existing = await decryptLocalRecord<SavedLinkVideo>(session, 'linkVideos', published);
+      if (existing.key !== meta.key || existing.id !== meta.id) throw new Error(uiLiteral('本机视频校验失败'));
+      return existing;
+    }
     try {
       // At most four MiB of ciphertext await a write. These bytes are invisible
       // to the album and the send path until the complete manifest is published.

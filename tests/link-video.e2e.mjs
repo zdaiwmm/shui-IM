@@ -593,13 +593,65 @@ try {
         };
         let failed = false;
         try { await vault.storeLinkVideo(session, interrupted, source, signal); } catch { failed = true; }
+        const collision = meta(), decrypt = crypto.subtle.decrypt.bind(crypto.subtle);
+        let pause, resume;
+        const paused = new Promise(resolve => { pause = resolve; });
+        const wait = new Promise(resolve => { resume = resolve; });
+        Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined });
+        const competing = new Blob([new Uint8Array(bytes.length).fill(3)]);
+        let firstRead = true, sameIdSafe = false;
+        try {
+          crypto.subtle.decrypt = async (...args) => {
+            if (firstRead && new TextDecoder().decode(args[0].additionalData).includes('linkVideos')) {
+              firstRead = false;
+              pause();
+              await wait;
+            }
+            return decrypt(...args);
+          };
+          // The second importer has already read the list before the first publishes.
+          const delayed = vault.storeLinkVideo(session, collision, competing, signal);
+          await paused;
+          try { await vault.storeLinkVideo(session, collision, new Blob([bytes]), signal); }
+          finally { resume(); }
+          await delayed;
+          const preserved = new Uint8Array(await (await vault.readLinkVideo(session, collision.id, signal)).arrayBuffer());
+          sameIdSafe = preserved.length === bytes.length && preserved.every((v,i) => v === bytes[i]);
+        } finally {
+          resume();
+          crypto.subtle.decrypt = decrypt;
+          delete navigator.locks;
+        }
+        // An old runner may have left a stale marker next to a published video.
+        const scope = session.vault.localDataScope ?? session.vault.roomId;
+        const oldMarker = scope + ':pending:' + collision.id;
+        const staleMarkerRemoved = await new Promise((resolve, reject) => {
+          const r = open('quiet-room');
+          r.onsuccess = async () => {
+            const db = r.result;
+            try {
+              await new Promise((done, fail) => {
+                const tx = db.transaction('linkVideoParts', 'readwrite');
+                tx.objectStore('linkVideoParts').put({ id: oldMarker, roomId: scope });
+                tx.oncomplete = done; tx.onabort = () => fail(tx.error);
+              });
+              await vault.storeLinkVideo(session, collision, new Blob([bytes]), signal);
+              const read = db.transaction('linkVideoParts').objectStore('linkVideoParts').getKey(oldMarker);
+              read.onsuccess = () => { db.close(); resolve(read.result === undefined); };
+              read.onerror = () => { db.close(); reject(read.error); };
+            } catch (cause) { db.close(); reject(cause); }
+          };
+          r.onerror = () => reject(r.error);
+        });
+        const afterSweep = await vault.readLinkVideo(session, collision.id, signal);
+        sameIdSafe = sameIdSafe && staleMarkerRemoved && afterSweep.size === bytes.length;
         let missingLease = false;
         try { await vault.confirmLinkVideoShared(session, persisted.id); } catch { missingLease = true; }
         const items = await vault.listLinkVideos(session, signal);
         return { opens, equal: restored.length === bytes.length && restored.every((v, i) => v === bytes[i]),
-          failed, unpublished: !items.some(item => item.id === interrupted.id), missingLease };
+          failed, unpublished: !items.some(item => item.id === interrupted.id), missingLease, sameIdSafe };
       });
-      assert.deepEqual(recovery, { opens: 1, equal: true, failed: true, unpublished: true, missingLease: true });
+      assert.deepEqual(recovery, { opens: 1, equal: true, failed: true, unpublished: true, missingLease: true, sameIdSafe: true });
     }
     await page.evaluate(() => window.f.app.runtimeAbort.abort());
     await sheet.waitFor({ state: 'detached' });
