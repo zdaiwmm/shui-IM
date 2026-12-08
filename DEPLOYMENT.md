@@ -685,7 +685,12 @@ recipient as `admin`. The runner seals the short-lived artifact ticket and verif
 OpenSSL CMS (AES-256 and RSA-OAEP/SHA-256). Only the public certificate and sealed envelope travel
 through the command service. The target claims and unlinks its private key before decrypting.
 On Linux the key resides in a per-user 0700 directory in `/dev/shm`, expires after five minutes,
-and an interrupted preparation's expired key file is removed on the next preparation. A release
+and an interrupted preparation's expired key file is removed on the next preparation. The age check
+also rejects an expired key at consumption time. The publisher bounds the complete command to
+18,000 bytes after Base64 expansion, including the envelope and output markers. SWAS accepts text
+for the command. Its result documentation describes UTF-8 output and shows an encoded example.
+Either representation must contain both markers bound to the current phase and invocation before
+the publisher validates the certificate, deployment receipt or readback fields. A release
 requires Python 3 and OpenSSL with CMS support on the target. Failure to prepare or decrypt the
 recipient stops the workflow before the helper can start. A bounded ZIP range reader streams the
 image directly into the installed helper; it writes no ZIP or gzip staging copy on the host.
