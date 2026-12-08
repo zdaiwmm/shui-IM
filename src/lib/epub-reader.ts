@@ -119,9 +119,11 @@ export class EpubReader {
     const doc = xml(await this.read(chapter.path));
     const body = doc.getElementsByTagNameNS('*', 'body')[0];
     if (!body) throw new Error('MISSING_BODY');
-    return DOMPurify.sanitize(body, { ALLOWED_TAGS: ['body', ...tags],
+    const fragment = DOMPurify.sanitize(body, { ALLOWED_TAGS: ['body', ...tags],
       ALLOWED_ATTR: ['id', 'href', 'src', 'alt', 'title', 'colspan', 'rowspan', 'lang', 'dir'],
       ALLOW_DATA_ATTR: false, ALLOW_ARIA_ATTR: false, RETURN_DOM_FRAGMENT: true });
+    if (!fragment) throw new Error('INVALID_EPUB');
+    return fragment;
   }
 
   async text(page: number): Promise<string> { return (await this.chapter(page)).textContent ?? ''; }
