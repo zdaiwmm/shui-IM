@@ -1,5 +1,4 @@
 import { spawn } from 'node:child_process';
-import { once } from 'node:events';
 import { AixError, boundedBody, plainText } from './x-api.mjs';
 
 export const YOUTUBE_VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
@@ -22,31 +21,47 @@ export function createYouTubeExtractor({ binary = 'yt-dlp', proxy } = {}) {
     });
     // yt-dlp can exit before its JS runtime. Reap the whole extraction group,
     // including children that inherited stdout and would hold close() open.
+    const finished = Promise.withResolvers();
+    let stopped = false;
     function stop() {
-      if (!child.pid) return;
+      if (stopped || !Number.isSafeInteger(child.pid) || child.pid <= 0) return;
+      stopped = true;
       try {
         if (grouped) process.kill(-child.pid, 'SIGKILL');
         else child.kill('SIGKILL');
       } catch (error) {
-        if (error.code !== 'ESRCH') throw error;
+        if (error.code === 'ESRCH' || child.exitCode !== null || child.signalCode !== null) return;
+        // A denied group signal must not throw from an event handler. Try the
+        // leader directly and let the caller finish even if the OS refuses.
+        try { child.kill('SIGKILL'); } catch {}
+        child.unref();
       }
     }
+    function fail(error) {
+      finished.reject(error);
+      stop();
+      child.stdout.destroy();
+    }
+    const aborted = () => fail(lifetime.reason);
     const chunks = [];
     let size = 0;
     child.stdout.on('data', chunk => {
       size += chunk.length;
       if (size <= 4 * 1024 * 1024) chunks.push(chunk);
-      else stop();
+      else fail(new AixError(502, 'UPSTREAM_RESPONSE'));
     });
+    child.stdout.once('error', fail);
+    child.once('error', fail);
     child.once('exit', stop);
-    lifetime.addEventListener('abort', stop, { once: true });
+    child.once('close', code => finished.resolve(code));
+    lifetime.addEventListener('abort', aborted, { once: true });
     try {
-      const [code] = await once(child, 'close');
+      const code = await finished.promise;
       lifetime.throwIfAborted();
-      if (code !== 0 || size > 4 * 1024 * 1024) throw new AixError(502, 'UPSTREAM_RESPONSE');
+      if (code !== 0) throw new AixError(502, 'UPSTREAM_RESPONSE');
       return JSON.parse(Buffer.concat(chunks).toString('utf8'));
     } finally {
-      lifetime.removeEventListener('abort', stop);
+      lifetime.removeEventListener('abort', aborted);
     }
   };
 }

@@ -139,16 +139,84 @@ writeFileSync(${JSON.stringify(pidfile)}, String(child.pid));
 setInterval(() => {}, 1000);
 `, { mode: 0o700 });
     const done = createYouTubeExtractor({ binary })(videoId, controller.signal);
-    await vi.waitFor(async () => { helperPid = Number(await readFile(pidfile, 'utf8')); expect(helperPid).toBeGreaterThan(0); });
+    const cancelled = expect(done).rejects.toMatchObject({ name: 'AbortError' });
+    await vi.waitFor(async () => {
+      const pid = Number(await readFile(pidfile, 'utf8'));
+      expect(Number.isSafeInteger(pid) && pid > 0).toBe(true);
+      helperPid = pid;
+    });
     controller.abort();
-    await expect(done).rejects.toThrow();
+    await cancelled;
     await vi.waitFor(() => {
-      try { process.kill(helperPid, 0); } catch (error) { if (error.code === 'ESRCH') return; throw error; }
+      try { process.kill(helperPid, 0); } catch (error) {
+        if (error.code !== 'ESRCH') throw error;
+        helperPid = undefined;
+        return;
+      }
       throw new Error('Extractor helper is still alive');
     });
   } finally {
     controller.abort();
     if (helperPid) { try { process.kill(helperPid, 'SIGKILL'); } catch {} }
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it.skipIf(process.platform === 'win32')('settles startup errors, output limits and inherited output after leader exit', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'aix-youtube-exit-'));
+  const binary = join(directory, 'fixture-extractor');
+  const extract = createYouTubeExtractor({ binary });
+  const signal = new AbortController().signal;
+  const script = source => writeFile(binary, '#!/usr/bin/env node\n' + source, { mode: 0o700 });
+  try {
+    await expect(extract(videoId, AbortSignal.abort())).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(extract(videoId, signal)).rejects.toMatchObject({ code: 'ENOENT' });
+    await script('process.exit(9);');
+    await expect(extract(videoId, signal)).rejects.toMatchObject({ status: 502, message: 'UPSTREAM_RESPONSE' });
+    await script("process.stdout.write('a'.repeat(4 * 1024 * 1024 + 1));");
+    await expect(extract(videoId, signal)).rejects.toMatchObject({ status: 502, message: 'UPSTREAM_RESPONSE' });
+    await script(`
+      const { spawn } = require('node:child_process');
+      const helper = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 15000)'], { stdio: ['ignore', 1, 'ignore'] });
+      helper.unref();
+      process.stdout.write('{"id":"fixture"}');
+    `);
+    await expect(extract(videoId, signal)).resolves.toEqual({ id: 'fixture' });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it.skipIf(process.platform === 'win32')('settles cancellation when the group signal is refused', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'aix-youtube-denied-'));
+  const pidfile = join(directory, 'ready');
+  const binary = join(directory, 'fixture-extractor');
+  const controller = new AbortController();
+  const kill = process.kill.bind(process);
+  let leader, denied, attempts = 0;
+  try {
+    await writeFile(binary, `#!/usr/bin/env node
+require('node:fs').writeFileSync(${JSON.stringify(pidfile)}, String(process.pid));
+setTimeout(() => {}, 15000);`, { mode: 0o700 });
+    const done = createYouTubeExtractor({ binary })(videoId, controller.signal);
+    const cancelled = expect(done).rejects.toMatchObject({ name: 'AbortError' });
+    await vi.waitFor(async () => {
+      const pid = Number(await readFile(pidfile, 'utf8'));
+      expect(Number.isSafeInteger(pid) && pid > 0).toBe(true);
+      leader = pid;
+    });
+    denied = vi.spyOn(process, 'kill').mockImplementation((pid, signal) => {
+      if (pid !== -leader) return kill(pid, signal);
+      attempts++;
+      throw Object.assign(new Error('fixture: group signal refused'), { code: 'EPERM' });
+    });
+    controller.abort();
+    await cancelled;
+    await vi.waitFor(() => expect(() => kill(leader, 0)).toThrow(expect.objectContaining({ code: 'ESRCH' })));
+    expect(attempts).toBe(1);
+  } finally {
+    denied?.mockRestore();
+    controller.abort();
     await rm(directory, { recursive: true, force: true });
   }
 });
