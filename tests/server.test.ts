@@ -248,6 +248,14 @@ describe('HTTP and WebSocket integration', () => {
     expect(shell.headers.get('content-security-policy')).toContain("media-src 'self' blob:");
     expect(shell.headers.get('permissions-policy')).toContain('microphone=(self)');
     expect(shell.headers.get('permissions-policy')).toContain('camera=(self)');
+    for (const missing of ['/assets/removed.js', '/assets/missing', '/space-avatars/missing', '/missing.css']) {
+      const response = await fetch(baseUrl + missing);
+      expect(response.status).toBe(404);
+      expect(response.headers.get('cache-control')).toBe('no-store');
+    }
+    const navigation = await fetch(baseUrl + '/unlisted-client-route');
+    expect(navigation.status).toBe(200);
+    expect(navigation.headers.get('content-type')).toContain('text/html');
     await expect(request(`${baseUrl}/api/health`)).resolves.toMatchObject({ ok: true, database: true, storage: true });
     const creatorToken = randomBase64Url(32);
     const inviteToken = randomBase64Url(32);

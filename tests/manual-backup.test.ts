@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { spawnSync } from 'node:child_process';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useAvailableBackupSpace, availableBackupSpace } from './fixtures/backup-capacity';
@@ -87,4 +88,32 @@ it('rejects invalid retention and unsafe destinations before snapshot work, incl
   const child = spawnSync(process.execPath, ['scripts/backup.mjs', '--retain-days', '1'], { encoding: 'utf8', env: f.env });
   expect(child.status).toBe(1); expect(child.stdout).toBe(''); expect(child.stderr).toContain('Usage:');
   expect(await readFile(path.join(f.env.DATA_DIR, 'quiet-room.sqlite'))).not.toHaveLength(0);
+});
+
+it.each(['sqlite-before', 'sqlite-progress', 'chunk'])('rechecks capacity during %s and keeps the previous snapshot', async phase => {
+  const f = await fixture();
+  const previous = await f.backup('2026-10-20T12:00:00Z');
+  // Force several online-backup batches and a changed chunk requiring a real copy.
+  const db = new DatabaseSync(path.join(f.env.DATA_DIR, 'quiet-room.sqlite'));
+  try { db.exec('CREATE TABLE padding(b BLOB); INSERT INTO padding VALUES (zeroblob(3145728))'); }
+  finally { db.close(); }
+  await writeFile(f.chunk, new Uint8Array(17).fill(2));
+  let rejected = false;
+  const assert = (stage: string, options?: { policy?: string, pendingBytes?: number }) => {
+    const pending = options?.pendingBytes ?? 0;
+    if (stage === phase && pending > 0) {
+      expect(options?.policy).toBe('strict');
+      rejected = true;
+      capacity.assertBackupCapacity({ ...availableBackupSpace, bavail: 8 * 1024 ** 3 }, options);
+    }
+  };
+  vi.mocked(capacity.checkBackupCapacity).mockImplementation(async (_root, options) => {
+    assert(options?.pendingBytes === 17 ? 'chunk' : 'sqlite-before', options);
+  });
+  vi.mocked(capacity.checkBackupCapacitySync).mockImplementation((_root, options) => assert('sqlite-progress', options));
+  await expect(f.backup('2026-10-21T12:00:00Z')).rejects.toThrow('BACKUP_CAPACITY_LOW');
+  expect(rejected).toBe(true);
+  expect(await f.names()).toEqual([path.basename(previous.backupDir)]);
+  await expect(verifyBackup(previous.backupDir)).resolves.toMatchObject({ verified: true });
+  expect((await readdir(f.env.BACKUP_DIR)).some(n => n.includes('.partial-'))).toBe(false);
 });

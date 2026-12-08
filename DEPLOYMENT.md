@@ -21,6 +21,8 @@ deliberate fresh-origin cutover.
 
 家庭端 `quiet-room-frpc-tailnet.service` 通过 `quiet-room-tailnet-frp-dial.socket` 使用现有的私网节点，转发给 `quiet-room-home-gateway.service` 的回环端口 `18085`。两端的 FRP 服务、家庭端拨号 socket 和东京的 Tailscale 服务均已设置开机启动。家庭私网守护进程由家庭机既有的用户 systemd 单元管理。节点失效或认证到期时，在同一私网重新认证，并核对设备标识和地址是否仍匹配东京防火墙及家庭端拨号配置。
 
+主站模板和家庭网关将普通 API 请求体上限设为 4,300,000 字节，历史恢复创建为 8 MiB，带请求 ID 的后续请求为 8192 字节。应用继续按路由、方法和认证结果执行自身上限。家庭站东京公网入口的实际虚拟主机由现场维护。更新时在现有 `mijiu.cloud` 的 API 代理 location 中合入[东京请求体配置](deploy/home/tokyo-api-body-limits.conf)，转发至同一 FRP 端口。若当前只有根 location，须为 `/api/` 复用其可信转发头和访问控制。核对两条子 location 的实际限流、代理头和上游，对现场已有的 rewrite 检查逐项保留。东京配置与家庭网关分别经授权加载并回读。
+
 排查 502 时，先从公网检查 `/api/health` 和 `/ws`，再检查东京回环端口 `18886` 的上游健康、两端 FRP 登录及 Tailscale 节点状态，最后检查家庭回环网关。访问正式站点继续使用 `https://mijiu.cloud`。只有私网节点负责连接东京和家庭机。
 
 回退用的东京虚拟主机副本保存在 `/etc/quiet-room-frp/mijiu.cloud.pre-tailnet.conf`。确需回退时，先核对并恢复旧隧道的两层单一来源规则、两端服务和旧上游健康，再校验并重载东京 Nginx，最后独立回查公网 HTTPS 与 WebSocket。旧的公网 FRP 服务配置留在两端供回退，服务已停止且取消开机启动。
@@ -678,8 +680,14 @@ Before enabling the message window, install the reviewed helper from the exact r
 ### Protected cloud image transport
 
 The manual `publish.yml` workflow uses the existing production environment and OIDC role.
-It runs the existing full CI image validator on its ephemeral runner, then sends a short-lived
-artifact ticket to the fixed SAS instance as `admin`. A bounded ZIP range reader streams the
+After full CI image validation, an invocation on the fixed SAS instance generates a one-use RSA
+recipient as `admin`. The runner seals the short-lived artifact ticket and verified manifest with
+OpenSSL CMS (AES-256 and RSA-OAEP/SHA-256). Only the public certificate and sealed envelope travel
+through the command service. The target claims and unlinks its private key before decrypting.
+On Linux the key resides in a per-user 0700 directory in `/dev/shm`, expires after five minutes,
+and an interrupted preparation's expired key file is removed on the next preparation. A release
+requires Python 3 and OpenSSL with CMS support on the target. Failure to prepare or decrypt the
+recipient stops the workflow before the helper can start. A bounded ZIP range reader streams the
 image directly into the installed helper; it writes no ZIP or gzip staging copy on the host.
 Docker image storage/import overhead and cold backups still require capacity. Existing disk
 preflight, retention and the disabled builder-prune policy remain unchanged.

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createHash, randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -6,7 +7,7 @@ import path from 'node:path';
 // @ts-expect-error Operational script.
 import { verifyCloudReceipt } from '../scripts/cloud-dispatch.mjs';
 // @ts-expect-error Operational script.
-import { cloudAPI, cloudErrorCode, invocationResult, parsePreflight, production, requireAncestor } from '../scripts/cloud-publish.mjs';
+import { cloudAPI, cloudErrorCode, cloudStreamScript, command, invocationResult, sealCloudPayload, parsePreflight, production, requireAncestor } from '../scripts/cloud-publish.mjs';
 const sha = 'a'.repeat(40);
 describe('protected cloud delivery boundaries', () => {
   it('disables cloud SDK retries and never repeats a failed submission', () => {
@@ -21,6 +22,77 @@ describe('protected cloud delivery boundaries', () => {
       throw new Error('connection lost after submit');
     })).toThrow('connection lost');
     expect(calls).toBe(1);
+  });
+  it('delivers a single-use synthetic artifact ticket while keeping runner argv, cloud content and target argv opaque', () => {
+    const directory = mkdtempSync(path.join(tmpdir(), 'quiet-ticket-test-'));
+    try {
+      const transferId = randomUUID();
+      const marker = randomUUID();
+      const ticket = `https://fixture.blob.core.windows.net/image?sig=${marker}`;
+      const digest = (value: string) => createHash('sha256').update(value).digest('hex');
+      const manifest = { sha, imageId: 'sha256:' + 'c'.repeat(64), archiveBytes: 7, archiveSha256: digest('fixture') };
+      writeFileSync(path.join(directory, 'image.json'), JSON.stringify(manifest));
+      const zipped = spawnSync('python3', ['-c', [
+        'import pathlib, zipfile',
+        'with zipfile.ZipFile("fixture.zip", "w") as archive:',
+        '    archive.write("image.json")',
+        '    archive.writestr("image.tar.gz", b"fixture")',
+        'print(pathlib.Path("fixture.zip").stat().st_size)',
+      ].join('\n')], { cwd: directory, encoding: 'utf8' });
+      expect(zipped.status, zipped.stderr).toBe(0);
+
+      // Exercise the real target decoder and stream reader. Only the artifact
+      // HTTP response and privileged helper are substituted.
+      writeFileSync(path.join(directory, 'sitecustomize.py'), `import hashlib, io, os, sys, urllib.request
+def observe(event, args):
+    if event == 'subprocess.Popen':
+        with open('target-argv', 'a') as out: print(repr(args[1]), file=out)
+sys.addaudithook(observe)
+def open_fixture(self, request, timeout):
+    assert hashlib.sha256(request.full_url.encode()).hexdigest() == os.environ['EXPECTED_TICKET_DIGEST']
+    data = open('fixture.zip', 'rb').read()
+    start, end = map(int, request.headers['Range'][6:].split('-'))
+    response = io.BytesIO(data[start:end + 1])
+    response.status = 206
+    response.headers = {'Content-Length': str(end-start+1), 'Content-Range': f'bytes {start}-{end}/{len(data)}'}
+    return response
+urllib.request.OpenerDirector.open = open_fixture
+`);
+      const python = spawnSync('sh', ['-c', 'command -v python3'], { encoding: 'utf8' }).stdout.trim();
+      writeFileSync(path.join(directory, 'python3'), '#!/bin/sh\nprintf "%s\\n" "$@" >> target-argv\nexec "$REAL_PYTHON" "$@"\n', { mode: 0o700 });
+      writeFileSync(path.join(directory, 'sudo'), '#!/bin/sh\nprintf "%s\\n" "$@" >> target-argv\ncat > helper-input\n', { mode: 0o700 });
+      const runnerArgs: string[][] = [];
+      const cloudContents: string[] = [];
+      function executeTarget(script: string) {
+        return cloudAPI('RunCommand', { CommandContent: script }, (program: string, args: string[]) => {
+          runnerArgs.push([program, ...args]);
+          const body = args[args.indexOf('--CommandContent') + 1];
+          cloudContents.push(body);
+          const result = spawnSync('sh', [], { input: body, cwd: directory, encoding: 'utf8', env: {
+            ...process.env, TMPDIR: directory, PYTHONPATH: directory, REAL_PYTHON: python,
+            EXPECTED_TICKET_DIGEST: digest(ticket), PATH: directory + ':' + process.env.PATH,
+          } });
+          return JSON.stringify({ status: result.status, stdout: result.stdout, stderr: result.stderr });
+        });
+      }
+      const recipient = executeTarget(cloudStreamScript(transferId));
+      expect(recipient.status, recipient.stderr).toBe(0);
+      const envelope = sealCloudPayload({ manifest, previousSha: 'b'.repeat(40), size: Number(zipped.stdout), url: ticket },
+        recipient.stdout, (program: string, args: string[], options: object) => {
+          runnerArgs.push([program, ...args]);
+          return command(program, args, options);
+        });
+      const deploy = cloudStreamScript(transferId, envelope);
+      const dispatched = executeTarget(deploy);
+      expect(dispatched.status, dispatched.stderr).toBe(0);
+      expect(dispatched.stdout).toContain(`STREAM_VERIFIED sha=${sha}`);
+      expect(readFileSync(path.join(directory, 'helper-input'), 'utf8')).toBe('fixture');
+      expect(executeTarget(deploy).status).not.toBe(0);
+      for (const surface of [JSON.stringify(runnerArgs), cloudContents.join('\n'), readFileSync(path.join(directory, 'target-argv'), 'utf8')]) {
+        expect(surface).not.toContain(marker);
+        expect(surface).not.toContain(Buffer.from(ticket).toString('base64'));
+      }
+    } finally { rmSync(directory, { recursive: true, force: true }); }
   });
   it('reports only allowlisted CLI diagnostics or bounded service codes', () => {
     expect(cloudErrorCode("ERROR: region can't be empty")).toBe('CLI_REGION_MISSING');

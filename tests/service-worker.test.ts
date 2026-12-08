@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
 
-async function worker(fetchResponse: () => Promise<Response>, cached?: Response, cacheKeys: string[] = []) {
+async function worker(fetchResponse: (input: any) => Promise<Response>, cached?: Response, cacheKeys: string[] = []) {
   const handlers = new Map<string, (event: any) => void>();
   const stored = new Map<string, Response>();
   if (cached) stored.set('/', cached);
@@ -17,30 +17,63 @@ async function worker(fetchResponse: () => Promise<Response>, cached?: Response,
     // only the existing offline-shell and notification listeners.
     importScripts: (url: string) => { expect(url).toBe('/cipher-transfers.js?v=__QUIET_ROOM_RELEASE_ID__'); },
     caches: {
-      match: async (key: string) => stored.get(key)?.clone(),
-      open: async () => ({ match: async (key: string) => stored.get(key)?.clone(), put: async (key: string, response: Response) => { stored.set(key, response); } }),
+      match: async (key: any) => stored.get(key.url ?? key)?.clone(),
+      open: async () => ({ match: async (key: string) => stored.get(key)?.clone(), put: async (key: any, response: Response) => { stored.set(key.url ?? key, response); } }),
       keys: async () => cacheKeys,
       delete: async (key: string) => { deleted.push(key); return true; },
     },
   });
-  const navigate = async () => {
+  const load = async (pathname = '/', mode = 'navigate') => {
     let response!: Promise<Response>;
-    handlers.get('fetch')!({ request: { url: 'https://ai.shui.click/', method: 'GET', mode: 'navigate' }, respondWith: (value: Promise<Response>) => { response = value; }, waitUntil: (value: Promise<unknown>) => waiting.push(value) });
+    handlers.get('fetch')!({ request: { url: 'https://ai.shui.click' + pathname, method: 'GET', mode }, respondWith: (value: Promise<Response>) => { response = value; }, waitUntil: (value: Promise<unknown>) => waiting.push(value) });
     const result = await response;
     await Promise.all(waiting.splice(0));
     return result;
+  };
+  const install = async () => {
+    handlers.get('install')!({ waitUntil: (value: Promise<unknown>) => waiting.push(value) });
+    await Promise.all(waiting.splice(0));
   };
   const activate = async () => {
     handlers.get('activate')!({ waitUntil: (value: Promise<unknown>) => waiting.push(value) });
     await Promise.all(waiting.splice(0));
   };
   const push = async () => { handlers.get('push')!({ waitUntil: (value: Promise<unknown>) => waiting.push(value) }); await Promise.all(waiting.splice(0)); };
-  return { navigate, activate, push, notifications, stored, posted, deleted };
+  return { navigate: load, load, install, activate, push, notifications, stored, posted, deleted };
 }
 
 const shell = () => new Response('<html>working offline shell</html>', { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
 
 describe('offline shell response validation', () => {
+  it('rejects HTML, redirects and 404s for asset requests and caches the successful retry', async () => {
+    const script = () => new Response('export default 1', { headers: { 'Content-Type': 'text/javascript' } });
+    const redirected = script();
+    Object.defineProperty(redirected, 'redirected', { value: true });
+    const responses = [shell(), redirected, new Response(null, { status: 404 }), script()];
+    const app = await worker(async () => responses.shift()!);
+    const path = '/assets/deferred.js';
+    for (let index = 0; index < 3; index++) {
+      await app.load(path, 'cors');
+      expect(app.stored.size).toBe(0);
+    }
+    expect(await (await app.load(path, 'cors')).text()).toBe('export default 1');
+    expect(await (await app.load(path, 'cors')).text()).toBe('export default 1');
+    expect(app.stored.size).toBe(1);
+    expect(await app.load(path, 'navigate')).toBeUndefined();
+  });
+
+  it('validates all install responses before populating the release cache', async () => {
+    let wrongType = true;
+    const app = await worker(async path => path === '/' || (wrongType && path === '/icon.svg')
+      ? shell() : new Response('asset'));
+    await expect(app.install()).rejects.toThrow('Invalid offline shell response');
+    expect(app.stored.size).toBe(0);
+    wrongType = false;
+    await app.install();
+    expect(app.stored.has('/')).toBe(true);
+    expect(await app.stored.get('/icon.svg')!.text()).toBe('asset');
+  });
+
   it('removes legacy bundled expression caches on upgrade', async () => {
     const app = await worker(async () => shell(), undefined, ['quiet-room-starter-media-v1']);
     await app.activate();

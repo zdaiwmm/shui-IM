@@ -35,8 +35,8 @@ jobs:
     timeout-minutes: 50
     environment: production
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
       - name: Exchange protected GitHub OIDC identity
@@ -61,7 +61,7 @@ jobs:
         run: node scripts/cloud-publish.mjs
       - name: Preserve small receipt even when cloud outcome is unresolved
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: quiet-room-cloud-receipt-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/quiet-room-cloud-receipt.json

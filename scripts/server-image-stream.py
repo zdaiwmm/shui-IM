@@ -7,10 +7,14 @@ Never print the signed URL, exception text from HTTP, or the input payload.
 import hashlib
 import io
 import json
+import os
+from pathlib import Path
 import re
+import stat
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 import urllib.parse
@@ -180,9 +184,63 @@ def main(payload):
     print('STREAM_VERIFIED sha=' + expected['sha'] + ' image=' + expected['imageId'], flush=True)
 
 
+# SWAS runs as the same unprivileged admin for both invocations. Keep pending
+# private keys in a private directory, on tmpfs on the Linux release host.
+KEY_LIFETIME = 300
+
+
+def key_directory():
+    base = Path('/dev/shm') if sys.platform.startswith('linux') else Path(tempfile.gettempdir())
+    directory = base / ('quiet-room-ticket-' + str(os.getuid()))
+    directory.mkdir(mode=0o700, exist_ok=True)
+    info = directory.lstat()
+    if info.st_uid != os.getuid() or info.st_mode != (stat.S_IFDIR | 0o700):
+        raise ValueError('Unsafe ticket directory')
+    return directory
+
+
+def create_recipient(key):
+    for pending in key.parent.glob('*.pem'):
+        if time.time() - pending.stat().st_mtime > KEY_LIFETIME:
+            pending.unlink(missing_ok=True)
+    with os.fdopen(os.open(key, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb') as private:
+        try:
+            result = subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:3072', '-nodes',
+                                     '-keyout', '/dev/fd/' + str(private.fileno()), '-outform', 'PEM',
+                                     '-subj', '/CN=quiet-room-transfer', '-days', '1'],
+                                    pass_fds=(private.fileno(),), capture_output=True, timeout=30, check=True)
+        except BaseException:
+            key.unlink(missing_ok=True)
+            raise
+    sys.stdout.buffer.write(result.stdout)
+
+
+def open_ticket(key, envelope):
+    if len(envelope) > 16384:
+        raise ValueError('Oversized ticket')
+    with key.open('rb') as private:
+        key.unlink()  # Only one invocation can claim the key, including on failure.
+        if not 0 <= time.time() - os.fstat(private.fileno()).st_mtime <= KEY_LIFETIME:
+            raise ValueError('Expired ticket recipient')
+        result = subprocess.run(['openssl', 'cms', '-decrypt', '-binary', '-inform', 'PEM',
+                                 '-inkey', '/dev/fd/' + str(private.fileno())],
+                                pass_fds=(private.fileno(),), input=envelope, capture_output=True,
+                                timeout=10, check=True)
+    return json.loads(result.stdout)
+
+
 if __name__ == '__main__':
     try:
-        main(json.loads(sys.stdin.read(16385)))
+        mode, transfer_id = sys.argv[1:]
+        if not re.fullmatch('[a-f0-9-]{36}', transfer_id):
+            raise ValueError('Invalid transfer identity')
+        key = key_directory() / (transfer_id + '.pem')
+        if mode == 'recipient':
+            create_recipient(key)
+        elif mode == 'deploy':
+            main(open_ticket(key, sys.stdin.buffer.read(16385)))
+        else:
+            raise ValueError('Unknown transport operation')
     except BaseException as error:
         print('SERVER_STREAM_BLOCKED type=' + type(error).__name__, file=sys.stderr)
         sys.exit(1)

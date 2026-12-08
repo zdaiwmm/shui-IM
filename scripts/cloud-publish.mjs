@@ -1,6 +1,9 @@
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { downloadCIImage, artifactName, findCIImageArtifact } from './ci-image.mjs';
 import { repository, verifySuccessfulCI } from './release-ci.mjs';
 import { isMainModule } from './release-runtime.mjs';
@@ -71,6 +74,8 @@ function saveReceipt(receipt) {
   writeFileSync(path.join(process.env.RUNNER_TEMP, 'quiet-room-cloud-receipt.json'), JSON.stringify(receipt, null, 2) + '\n', { mode: 0o600 });
 }
 const preflight = `set -eu
+command -v openssl >/dev/null
+test -w /dev/shm
 sudo -n /usr/local/sbin/quiet-room-capacity preflight
 sudo -n /usr/local/sbin/quiet-room-deploy --describe
 printf 'LIVE_SHA='
@@ -89,8 +94,32 @@ async function signedLocation(artifactId) {
   const location = response.headers.get('location');
   const url = new URL(location);
   if (url.protocol !== 'https:' || url.username || url.password || url.port || !(url.hostname.endsWith('.blob.core.windows.net') || url.hostname.endsWith('.actions.githubusercontent.com'))) throw new Error('Unexpected artifact ticket host');
-  console.log(`::add-mask::${location}`);
   return location;
+}
+// Only this process and the target stream reader handle the download ticket.
+// The recipient certificate comes from the authenticated invocation on the fixed instance.
+export function sealCloudPayload(payload, certificate, run = command) {
+  if (certificate.length > 8192 || !/^-----BEGIN CERTIFICATE-----\n[A-Za-z0-9+/=\n]+\n-----END CERTIFICATE-----$/.test(certificate.trim())) throw new Error('Invalid cloud recipient certificate');
+  const directory = mkdtempSync(path.join(tmpdir(), 'quiet-room-recipient-'));
+  try {
+    const recipient = path.join(directory, 'recipient.pem');
+    writeFileSync(recipient, certificate, { mode: 0o600 });
+    return run('openssl', ['cms', '-encrypt', '-binary', '-outform', 'PEM', '-aes256', '-recip', recipient,
+      '-keyopt', 'rsa_padding_mode:oaep', '-keyopt', 'rsa_oaep_md:sha256'], { input: JSON.stringify(payload) });
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+export function cloudStreamScript(transferId, envelope) {
+  if (!/^[0-9a-f-]{36}$/.test(transferId)) throw new Error('Invalid cloud transfer identity');
+  if (envelope !== undefined && !/^-----BEGIN CMS-----\n[A-Za-z0-9+/=\n]+\n-----END CMS-----$/.test(envelope)) throw new Error('Invalid cloud ticket envelope');
+  const source = gzipSync(readFileSync(new URL('./server-image-stream.py', import.meta.url))).toString('base64');
+  const mode = envelope === undefined ? 'recipient' : 'deploy';
+  const script = `set -eu\npython3 -c 'import base64,gzip; exec(compile(gzip.decompress(base64.b64decode("${source}")),"server-image-stream.py","exec"))' ${mode} ${transferId}` +
+    (envelope === undefined ? '\n' : ` <<'QUIET_ROOM_CMS'\n${envelope}\nQUIET_ROOM_CMS\n`);
+  if (Buffer.byteLength(script) > 16 * 1024) throw new Error('Cloud command exceeds bounded payload');
+  return script;
 }
 export async function cloudPublish(sha, { doctor = false, run = command, invokeCommand = invoke } = {}) {
   if (!shaPattern.test(sha ?? '') || process.env.GITHUB_ACTIONS !== 'true' || process.env.GITHUB_REPOSITORY !== repository || process.env.GITHUB_REF !== 'refs/heads/main' || process.env.GITHUB_EVENT_NAME !== 'workflow_dispatch' || process.env.GITHUB_RUN_ATTEMPT !== '1') throw new Error('Protected main manual workflow required');
@@ -131,13 +160,10 @@ export async function cloudPublish(sha, { doctor = false, run = command, invokeC
   receipt.manifest = manifest;
   receipt.status = 'dispatching';
   saveReceipt(receipt);
-  // Fresh ticket is obtained only after all slow CI validation is complete.
+  const transferId = randomUUID();
+  const certificate = await invokeCommand(cloudStreamScript(transferId), 'ticket-recipient', receipt, run);
   const payload = { manifest, previousSha, size: artifacts[0].size_in_bytes, url: await signedLocation(artifacts[0].id) };
-  const source = readFileSync(new URL('./server-image-stream.py', import.meta.url)).toString('base64');
-  const data = Buffer.from(JSON.stringify(payload)).toString('base64');
-  console.log(`::add-mask::${data}`);
-  const script = `set -eu\npython3 -c 'import base64,io,sys; sys.stdin=io.StringIO(base64.b64decode("${data}").decode()); exec(compile(base64.b64decode("${source}"),"server-image-stream.py","exec"))'`;
-  if (Buffer.byteLength(script) > 16 * 1024) throw new Error('Cloud command exceeds bounded payload');
+  const script = cloudStreamScript(transferId, sealCloudPayload(payload, certificate, run));
   const output = await invokeCommand(script, `deploy-${sha.slice(0, 12)}`, receipt, run);
   if (!output.split('\n').some(line => line.startsWith(`DEPLOY_OK sha=${sha} `)) || !output.split('\n').includes(`STREAM_VERIFIED sha=${sha} image=${image.imageId}`)) throw new Error('PRODUCTION_STATE_UNRESOLVED missing exact helper receipt');
   const live = parsePreflight(await invokeCommand(preflight, 'postflight', receipt, run));

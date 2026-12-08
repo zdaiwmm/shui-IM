@@ -1,12 +1,14 @@
+import { useAvailableBackupSpace } from './fixtures/backup-capacity';
 import { mkdtemp, rm, stat, readFile, writeFile, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, expect, it } from 'vitest';
+import { beforeEach, vi, afterEach, expect, it } from 'vitest';
 import { createStore } from '../server/storage.mjs';
 import { createConsistentBackup, restoreBackup, verifyBackup } from '../server/backup.mjs';
 import { withBackupLock } from '../server/backup-lock.mjs';
 const roots: string[] = [];
-afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))); });
+beforeEach(() => { useAvailableBackupSpace(); });
+afterEach(async () => { vi.restoreAllMocks(); await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))); });
 async function fixture() {
   const root = await mkdtemp(path.join(tmpdir(), 'qr-retention-')); roots.push(root);
   const dataDir = path.join(root, 'data'), backupRoot = path.join(root, 'backups');

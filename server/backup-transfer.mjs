@@ -83,6 +83,7 @@ export async function receiveBackup({ root, input, output, maxTotal = MAX_TOTAL,
   if (await realpath(absolute) !== absolute || (await lstat(absolute)).mode & 0o077) throw Error('BACKUP_DESTINATION_NOT_PRIVATE');
   const checkCapacity = pendingBytes => checkBackupCapacity(absolute, { policy: capacityPolicy, pendingBytes });
   await checkCapacity(0);
+  const transferStarted = performance.now();
   const reader = binaryReader(input);
   const start = await reader.header();
   if (start.type !== 'start' || start.version !== 1 || !/^[0-9a-f-]{36}$/.test(start.session)) throw Error('BACKUP_PROTOCOL_INVALID');
@@ -97,7 +98,9 @@ export async function receiveBackup({ root, input, output, maxTotal = MAX_TOTAL,
         if (header.session !== start.session || header.manifestDigest !== manifestDigest || !names.has('quiet-room.sqlite')) throw Error('BACKUP_PROTOCOL_INVALID');
         const created = Date.parse(header.createdAt);
         if (!Number.isFinite(created) || created > Date.now() || Date.now() - created > 60 * 60 * 1000) throw Error('BACKUP_TIMESTAMP_INVALID');
+        const verificationStarted = performance.now();
         const verified = await verifyBackup(staging); // Independent disk reread, SQLite and every referenced chunk.
+        const verificationMs = Math.round(performance.now() - verificationStarted);
         if (verified.createdAt !== header.createdAt) throw Error('BACKUP_TIMESTAMP_INVALID');
         await checkCapacity(0);
         const final = path.join(absolute, `quiet-room-${header.createdAt.replace(/[:.]/g, '-')}`);
@@ -108,7 +111,8 @@ export async function receiveBackup({ root, input, output, maxTotal = MAX_TOTAL,
         finally { await receipt.close(); }
         const directory = await open(absolute, 'r'); try { await directory.sync(); } finally { await directory.close(); }
         await writeHeader(output, { type: 'verified', session: start.session, manifestDigest });
-        return { backupDir: final, verified: true, createdAt: header.createdAt, bytes: total };
+        return { backupDir: final, verified: true, createdAt: header.createdAt, bytes: total,
+          transferMs: Math.round(verificationStarted - transferStarted), verificationMs };
       }
       if (header.type !== 'file' || !SAFE_PATH.test(header.name) || names.has(header.name) || manifestDigest || names.size >= maxFiles ||
           !Number.isSafeInteger(header.bytes) || header.bytes < 0 || header.bytes > backupFileLimit(header.name) ||

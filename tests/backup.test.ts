@@ -1,14 +1,16 @@
+import { useAvailableBackupSpace } from './fixtures/backup-capacity';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { beforeEach, vi, afterEach, describe, expect, it } from 'vitest';
 import { createConsistentBackup, restoreBackup, verifyBackup } from '../server/backup.mjs';
 import { createStore } from '../server/storage.mjs';
 import { createExpressionCatalog } from '../server/expression-catalog.mjs';
 
 const directories: string[] = [];
 
-afterEach(async () => {
+beforeEach(() => { useAvailableBackupSpace(); });
+afterEach(async () => { vi.restoreAllMocks();
   await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
 });
 

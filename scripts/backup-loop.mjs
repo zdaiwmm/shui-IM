@@ -1,6 +1,5 @@
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { checkBackupCapacity } from './backup-capacity.mjs';
 import { createConsistentBackup } from '../server/backup.mjs';
 import { readBackupState, writeBackupState } from './backup-state.mjs';
 import { publishBackupAdminStatus } from './backup-admin-status.mjs';
@@ -14,7 +13,6 @@ if (!Number.isSafeInteger(intervalMs) || !Number.isSafeInteger(retentionCount)) 
 
 async function runOnce() {
   await mkdir(backupRoot, { recursive: true });
-  await checkBackupCapacity(backupRoot);
   const result = await createConsistentBackup({ dataDir, backupRoot, retentionDays: retentionCount });
   await writeBackupState(backupRoot, { lastVerifiedAt: new Date().toISOString(), snapshotCreatedAt: result.createdAt,
     lastAttemptAt: new Date().toISOString(), lastAttemptSucceeded: true });
