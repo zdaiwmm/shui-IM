@@ -449,7 +449,7 @@ try {
       assert.deepEqual(cancelled,{pending:0,blocked:true},'Cancellation fences automatic preparation recovery');
       await page.evaluate(async()=>{
         const {vault,session}=window.f;
-        await vault.withVaultMutation(session,()=>vault.confirmLinkVideoShared(session,window.f.recoveredId));
+        await vault.withVaultMutation(session,mutation=>vault.confirmLinkVideoShared(session,window.f.recoveredId,mutation));
       });
       await click('返回聊天');
       await page.evaluate(()=>window.f.app.openVideoDownloads());
@@ -470,7 +470,7 @@ try {
         const {vault,session,signal}=window.f;
         const [item]=await vault.listLinkVideos(session,signal);
         window.f.resendId=item.sendId;
-        await vault.withVaultMutation(session,()=>vault.confirmLinkVideoShared(session,window.f.recoveredId));
+        await vault.withVaultMutation(session,mutation=>vault.confirmLinkVideoShared(session,window.f.recoveredId,mutation));
         const reopened=await vault.resumeVaultSession(session);
         const [stored]=await vault.listLinkVideos(reopened,signal);
         return {newId:stored.sendId!==window.f.recoveredId,shared:stored.shared,
@@ -487,9 +487,9 @@ try {
       const resent=await page.evaluate(async()=>{
         const {vault,session,signal}=window.f;
         const before=(await vault.loadOutbox(session)).map(item=>item.clientMsgId);
-        await vault.withVaultMutation(session,()=>vault.confirmLinkVideoShared(session,window.f.resendId));
-        await vault.withVaultMutation(session,()=>vault.confirmLinkVideoShared(session,window.f.recoveredId));
-        await vault.withVaultMutation(session,()=>vault.confirmLinkVideoShared(session,window.f.resendId));
+        await vault.withVaultMutation(session,mutation=>vault.confirmLinkVideoShared(session,window.f.resendId,mutation));
+        await vault.withVaultMutation(session,mutation=>vault.confirmLinkVideoShared(session,window.f.recoveredId,mutation));
+        await vault.withVaultMutation(session,mutation=>vault.confirmLinkVideoShared(session,window.f.resendId,mutation));
         const [item]=await vault.listLinkVideos(session,signal);
         return {before,expected:window.f.resendId,confirmed:item.confirmedSendId,
           pending:(await vault.listPendingLinkSends(session,signal)).length,shared:item.shared};
@@ -541,7 +541,7 @@ try {
           let blocked=false;
           try{await vault.setLinkVideoPendingSend(session,id,true);}catch(error){blocked=error.name==='AbortError';}
           const third=await vault.linkVideoSendId(session,id);
-          await vault.withVaultMutation(session,()=>vault.confirmLinkVideoShared(session,second));
+          await vault.withVaultMutation(session,mutation=>vault.confirmLinkVideoShared(session,second,mutation));
           const item=(await vault.listLinkVideos(session,signal)).find(row=>row.id===id);
           return {before,rotated:second!==first,blocked,freshAfterCancel:third!==second,
             shared:item.shared,pending:item.pendingSend,confirmedOriginal:item.confirmedSendId===first,
@@ -556,6 +556,50 @@ try {
         assert.equal(legacy.confirmedOriginal,true);
         assert.equal(legacy.bounded,true,'Repeated explicit sends keep bounded ACK lookup history');
       }
+    }
+    if (role === 'creator' && !large) {
+      const recovery = await page.evaluate(async () => {
+        const { vault, session, signal } = window.f;
+        const bytes = new Uint8Array(2 * 1024 ** 2 + 1);
+        bytes[0] = 4; bytes[1024 ** 2] = 7; bytes[bytes.length - 1] = 9;
+        const source = new Blob([bytes]);
+        const meta = () => ({ id: crypto.randomUUID(), key: crypto.randomUUID(), name: 'fixture.mp4',
+          size: source.size, created: Date.now(), duration: 2 });
+        const persisted = await vault.storeLinkVideo(session, meta(), source, signal);
+        const open = indexedDB.open.bind(indexedDB);
+        let opens = 0, restored;
+        indexedDB.open = (...args) => { opens++; return open(...args); };
+        try { restored = new Uint8Array(await (await vault.readLinkVideo(session, persisted.id, signal)).arrayBuffer()); }
+        finally { indexedDB.open = open; }
+        const interrupted = meta();
+        const marker = (session.vault.localDataScope ?? session.vault.roomId) + ':pending:' + interrupted.id;
+        const slice = source.slice.bind(source);
+        source.slice = (...args) => {
+          const chunk = slice(...args), read = chunk.arrayBuffer.bind(chunk);
+          chunk.arrayBuffer = async () => {
+            await new Promise((resolve, reject) => {
+              const r = open('quiet-room');
+              r.onsuccess = () => {
+                const tx = r.result.transaction('linkVideoParts', 'readwrite');
+                tx.objectStore('linkVideoParts').delete(marker);
+                tx.oncomplete = () => { r.result.close(); resolve(); };
+                tx.onabort = () => { r.result.close(); reject(tx.error); };
+              };
+              r.onerror = () => reject(r.error);
+            });
+            return read();
+          };
+          return chunk;
+        };
+        let failed = false;
+        try { await vault.storeLinkVideo(session, interrupted, source, signal); } catch { failed = true; }
+        let missingLease = false;
+        try { await vault.confirmLinkVideoShared(session, persisted.id); } catch { missingLease = true; }
+        const items = await vault.listLinkVideos(session, signal);
+        return { opens, equal: restored.length === bytes.length && restored.every((v, i) => v === bytes[i]),
+          failed, unpublished: !items.some(item => item.id === interrupted.id), missingLease };
+      });
+      assert.deepEqual(recovery, { opens: 1, equal: true, failed: true, unpublished: true, missingLease: true });
     }
     await page.evaluate(() => window.f.app.runtimeAbort.abort());
     await sheet.waitFor({ state: 'detached' });

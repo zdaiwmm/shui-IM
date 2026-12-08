@@ -325,7 +325,13 @@ function openDatabaseOnce(): Promise<IDBDatabase> {
       if (!database.objectStoreNames.contains('security')) database.createObjectStore('security');
     };
     // Schema changes can write. Never replay an upgrade after an uncertain abort.
-    request.onerror = () => reject(upgrading ? new Error(request.error?.message ?? 'Database upgrade failed', { cause: request.error }) : request.error);
+    request.onerror = () => {
+      if (request.error?.name === 'VersionError') {
+        reject(new DOMException(uiLiteral('本机数据已由新版密室更新。请刷新页面，或使用最新版应用重新打开。'), 'VersionError'));
+      } else {
+        reject(upgrading ? new Error(request.error?.message ?? 'Database upgrade failed', { cause: request.error }) : request.error);
+      }
+    };
     request.onsuccess = () => { if(blocked){request.result.close();return;}request.result.onversionchange = () => request.result.close(); resolve(request.result); };
   });
 }
@@ -348,7 +354,10 @@ export async function assertPasswordProtectionEnvironment(): Promise<void> {
         } catch (cause) { tx.abort(); reject(cause); }
       });
     } finally { database.close(); }
-  } catch { throw new Error(uiLiteral('此浏览器暂时无法保存本机加密数据，请检查存储权限或可用容量后重试')); }
+  } catch (cause) {
+    if (cause instanceof DOMException && cause.name === 'VersionError') throw cause;
+    throw new Error(uiLiteral('此浏览器暂时无法保存本机加密数据，请检查存储权限或可用容量后重试'));
+  }
 }
 
 async function transaction<T>(
@@ -3777,16 +3786,36 @@ export function deletePendingLinkDownload(session:VaultSession,id:string):Promis
 
 export async function storeLinkVideo(session: VaultSession, meta: SavedLinkVideo, file: Blob, signal: AbortSignal): Promise<SavedLinkVideo> {
   const scope = localDataScope(session.vault);
+  const slot = vaultSpaceId(session.stored), key = session.key, device = session.vault.identity.publicBundle.deviceId;
+  const currentVault = () => {
+    if (vaultSpaceId(session.stored) !== slot || session.key !== key || localDataScope(session.vault) !== scope ||
+        session.vault.identity.publicBundle.deviceId !== device) throw staleVaultError();
+    return session.stored;
+  };
+  function stageGuard() {
+    let snapshot: StoredVault | undefined;
+    return () => snapshot ??= currentVault();
+  }
+  const attempt = crypto.randomUUID();
   const record = await encryptLocalRecord(session, 'linkVideos', meta.id, meta);
   if (!file.size || file.size !== meta.size || file.size > MAX_VIDEO_BYTES) throw new Error(uiLiteral('本机视频校验失败'));
   const pendingPrefix = scope + ':pending:';
   const pendingKey = pendingPrefix + meta.id;
   const partsFor = (id: string) => IDBKeyRange.bound(id + ':', id + ':\uffff');
-  async function discard(id: string, marker: string) {
+  async function discard(id: string, marker: string, owner?: string) {
     await transaction('linkVideoParts','readwrite',store => {
-      store.delete(partsFor(id));
-      return store.delete(marker);
+      const guard = store.get(marker);
+      guard.onsuccess = () => {
+        if (!guard.result || (owner && guard.result.attempt !== owner)) return;
+        store.delete(partsFor(id));
+        store.delete(marker);
+      };
+      return guard;
     });
+  }
+  function requireMarker(store: IDBObjectStore) {
+    const guard = store.get(pendingKey);
+    guard.onsuccess = () => { if (guard.result?.attempt !== attempt) store.transaction.abort(); };
   }
   async function save() {
     // A vanished owner releases this cross-tab lock. Only its invisible, incomplete
@@ -3800,9 +3829,10 @@ export async function storeLinkVideo(session: VaultSession, meta: SavedLinkVideo
         if (/^[a-f0-9-]{36}$/i.test(id)) await discard(scope + ':' + id, String(marker));
       }
     }
+    currentVault();
     const previous = (await listLinkVideos(session, signal)).find(item => item.key === meta.key);
     if (previous) return previous;
-    await transaction('linkVideoParts','readwrite',store => store.add({id:pendingKey,roomId:scope}),()=>session.stored);
+    await transaction('linkVideoParts','readwrite',store => store.add({id:pendingKey,roomId:scope,attempt}),stageGuard());
     try {
       // At most four MiB of ciphertext await a write. These bytes are invisible
       // to the album and the send path until the complete manifest is published.
@@ -3818,23 +3848,26 @@ export async function storeLinkVideo(session: VaultSession, meta: SavedLinkVideo
         }
         signal.throwIfAborted();
         await transaction('linkVideoParts','readwrite',store => {
+          requireMarker(store);
           for (const part of batch.slice(1)) store.add(part);
           return store.add(batch[0]!);
-        },()=>session.stored);
+        },stageGuard());
       }
       return await withVaultMutation(session, async () => {
         const existing = (await listLinkVideos(session, signal)).find(item => item.key === meta.key);
-        if (existing) { await discard(record.id,pendingKey); return existing; }
+        if (existing) { await discard(record.id,pendingKey,attempt); return existing; }
         const db = await openDatabase();
         try {
           signal.throwIfAborted();
+          const expected = currentVault();
           await new Promise<void>((resolve,reject) => {
             const tx = db.transaction(['vault','linkVideos','linkVideoParts'],'readwrite');
             const abort = () => tx.abort();
             signal.addEventListener('abort',abort,{once:true});
-            const guard=tx.objectStore('vault').get(vaultSpaceId(session.stored));
+            requireMarker(tx.objectStore('linkVideoParts'));
+            const guard=tx.objectStore('vault').get(slot);
             guard.onsuccess=()=>{
-              if (!sameStoredVault(guard.result,session.stored)) { tx.abort(); return; }
+              if (!sameStoredVault(guard.result,expected)) { tx.abort(); return; }
               tx.objectStore('linkVideos').add(record);
               tx.objectStore('linkVideoParts').delete(pendingKey);
             };
@@ -3844,27 +3877,46 @@ export async function storeLinkVideo(session: VaultSession, meta: SavedLinkVideo
         } finally { db.close(); }
         return meta;
       });
-    } catch (cause) { await discard(record.id,pendingKey); throw cause; }
+    } catch (cause) { await discard(record.id,pendingKey,attempt); throw cause; }
   }
   return navigator.locks ? navigator.locks.request('chamber-link-import:'+scope,{signal},save) : save();
 }
 export async function readLinkVideo(session: VaultSession, id: string, signal: AbortSignal): Promise<File> {
   const recordId = localDataScope(session.vault) + ':' + id;
-  const row = await transaction<StoredLocalRecord|undefined>('linkVideos','readonly',store=>store.get(recordId));
-  if (!row) throw new Error(uiLiteral('找不到本机视频'));
-  const meta = await decryptLocalRecord<SavedLinkVideo>(session,'linkVideos',row);
-  if (meta.id !== id) throw new Error(uiLiteral('本机视频校验失败'));
-  const parts: Blob[] = [];
-  for (let offset = 0; offset < meta.size; offset += linkChunk) {
+  let db: IDBDatabase | undefined;
+  const read = <T>(name: string, recordKey: string): Promise<T | undefined> => recoverDatabaseRead(async () => {
     signal.throwIfAborted();
-    const index = offset / linkChunk;
-    const block = await transaction<LinkVideoPart|undefined>('linkVideoParts','readonly',store=>store.get(recordId+':'+index));
-    if (!block || block.ciphertext.byteLength !== 16 + Math.min(linkChunk,meta.size-offset)) throw new Error(uiLiteral('本机视频校验失败'));
-    const clear = await crypto.subtle.decrypt({name:'AES-GCM',iv:block.iv,additionalData:linkAAD(recordId,index)},session.key,block.ciphertext);
-    parts.push(new Blob([clear]));
-  }
-  signal.throwIfAborted();
-  return new File(parts,meta.name,{type:'video/mp4',lastModified:meta.created});
+    db ??= await openDatabaseOnce();
+    try {
+      return await new Promise<T | undefined>((resolve, reject) => {
+        const tx = db!.transaction(name, 'readonly');
+        const request = tx.objectStore(name).get(recordKey);
+        tx.oncomplete = () => resolve(request.result);
+        tx.onabort = () => reject(tx.error ?? request.error ?? new DOMException('Read aborted', 'AbortError'));
+      });
+    } catch (cause) {
+      db.close();
+      db = undefined;
+      throw cause;
+    }
+  });
+  try {
+    const row = await read<StoredLocalRecord>('linkVideos', recordId);
+    if (!row) throw new Error(uiLiteral('找不到本机视频'));
+    const meta = await decryptLocalRecord<SavedLinkVideo>(session,'linkVideos',row);
+    if (meta.id !== id) throw new Error(uiLiteral('本机视频校验失败'));
+    const parts: Blob[] = [];
+    for (let offset = 0; offset < meta.size; offset += linkChunk) {
+      signal.throwIfAborted();
+      const index = offset / linkChunk;
+      const block = await read<LinkVideoPart>('linkVideoParts', recordId+':'+index);
+      if (!block || block.ciphertext.byteLength !== 16 + Math.min(linkChunk,meta.size-offset)) throw new Error(uiLiteral('本机视频校验失败'));
+      const clear = await crypto.subtle.decrypt({name:'AES-GCM',iv:block.iv,additionalData:linkAAD(recordId,index)},session.key,block.ciphertext);
+      parts.push(new Blob([clear]));
+    }
+    signal.throwIfAborted();
+    return new File(parts,meta.name,{type:'video/mp4',lastModified:meta.created});
+  } finally { db?.close(); }
 }
 /** A new explicit send after confirmation or cancellation owns a fresh message ID. */
 export async function linkVideoSendId(session:VaultSession,id:string):Promise<string> {
@@ -3894,7 +3946,8 @@ async function prepareLinkVideoShared(session: VaultSession, id: string): Promis
     pendingSend:current?false:meta.pendingSend});
 }
 
-export async function confirmLinkVideoShared(session: VaultSession, id: string): Promise<void> {
+export async function confirmLinkVideoShared(session: VaultSession, id: string, mutation: VaultMutation): Promise<void> {
+  if (!ownsVaultMutation(session, mutation)) throw staleVaultError();
   const record = await prepareLinkVideoShared(session, id);
   if (record) await transaction('linkVideos','readwrite',store=>store.put(record),()=>session.stored);
 }

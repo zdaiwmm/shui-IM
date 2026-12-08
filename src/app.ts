@@ -1455,15 +1455,18 @@ export class QuietRoomApp {
       }
       this.renderCover();
       this.refreshCoverUnread();
-    } catch {
-      this.renderStartupFailure();
+    } catch (cause) {
+      this.renderStartupFailure(cause);
     }
   }
 
-  private renderStartupFailure(): void {
+  private renderStartupFailure(cause?: unknown): void {
     // Keep the invitation target and durable encrypted records intact for retry.
     this.cleanupRuntime(); this.privacyCovered = true; document.body.className = 'app-mode';
     this.root.innerHTML = uiLiteral('<section class="gateway gateway-plain"><div class="gateway-heading"><h1>暂时无法打开密室</h1><p>请检查网络连接和浏览器存储权限后重试。</p></div><button class="primary-button" id="startup-retry" type="button">重新打开</button></section>');
+    if (cause instanceof DOMException && cause.name === 'VersionError') {
+      this.root.querySelector('p')!.textContent = uiLiteral('本机数据已由新版密室更新。请刷新页面，或使用最新版应用重新打开。');
+    }
     this.revealPrivacySurface();
     this.root.querySelector('#startup-retry')!.addEventListener('click', () => location.reload());
   }
@@ -1712,7 +1715,7 @@ export class QuietRoomApp {
   private async renderGateway(options: { trustedCoverActivation?: boolean; autoUnlock?: boolean } = {}): Promise<void> {
     const attempt = ++this.gatewayFailureEpoch, epoch = this.runtimeEpoch;
     try { await this.renderGatewayPage(options); }
-    catch { if (attempt === this.gatewayFailureEpoch && epoch === this.runtimeEpoch && !document.hidden) this.renderStartupFailure(); }
+    catch (cause) { if (attempt === this.gatewayFailureEpoch && epoch === this.runtimeEpoch && !document.hidden) this.renderStartupFailure(cause); }
   }
 
   private async renderGatewayPage({ trustedCoverActivation = false, autoUnlock = trustedCoverActivation }: { trustedCoverActivation?: boolean; autoUnlock?: boolean } = {}): Promise<void> {
@@ -6010,7 +6013,7 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
           canonicalStringify(stored.payload) !== canonicalStringify(queued.payload)) {
           throw new SecurityViolation(uiLiteral('服务器消息确认与本机已存加密历史不一致'));
         }
-        if(stored.payload.kind==='file')await confirmLinkVideoShared(session,clientMsgId);
+        if(stored.payload.kind==='file')await confirmLinkVideoShared(session,clientMsgId,mutation);
         await deleteOutboxItem(session, clientMsgId, mutation);
         removed = true;
       });
@@ -6422,7 +6425,7 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
             this.clearRetry(message.clientMsgId);
             // Cancelled sends already left the outbox. Their history transaction
             // retired receive-only material; no later empty-queue write may undo progress.
-            if (!atomicMls && message.payload.kind === 'file') await confirmLinkVideoShared(session,message.clientMsgId);
+            if (!atomicMls && message.payload.kind === 'file') await confirmLinkVideoShared(session,message.clientMsgId,mutation);
             if (!atomicMls && this.outbox.has(message.clientMsgId)) await deleteOutboxItem(session, message.clientMsgId, mutation);
           }
           if (!this.isRuntimeActive(epoch, session)) return;

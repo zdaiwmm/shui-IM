@@ -22,6 +22,27 @@ try {
   for (const engine of [chromium, webkit]) {
     browser = await engine.launch(engine === chromium && !process.env.CI
       ? process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' } : {});
+    const future = await browser.newPage({ locale: 'zh-CN' });
+    await future.goto(new URL('/favicon.svg', home).href);
+    await future.evaluate(async () => {
+      await new Promise((resolve, reject) => {
+        const request = indexedDB.open('quiet-room', 1000);
+        request.onupgradeneeded = () => request.result.createObjectStore('future-marker').put(1, 'marker');
+        request.onsuccess = () => { request.result.close(); resolve(); };
+        request.onerror = () => reject(request.error);
+      });
+    });
+    await future.goto(home);
+    await future.getByText('本机数据已由新版密室更新。请刷新页面，或使用最新版应用重新打开。').waitFor();
+    assert.equal(await future.evaluate(() => new Promise((resolve, reject) => {
+      const r = indexedDB.open('quiet-room');
+      r.onsuccess = () => {
+        const tx = r.result.transaction('future-marker'), marker = tx.objectStore('future-marker').get('marker');
+        tx.oncomplete = () => { resolve(marker.result); r.result.close(); };
+      };
+      r.onerror = () => reject(r.error);
+    })), 1);
+    await future.close();
     const pages = [], errors = [], unreadRequests = new Map();
     const reload = async page => {
       // A lock immediately refreshes the count-only observer. This ceremony
