@@ -108,6 +108,21 @@ describe('write-route abuse controls', () => {
     expect(health.status).toBe(200); await health.arrayBuffer(); expect(log).not.toHaveBeenCalled();
   });
 
+  it('accepts a full-size browser catalog and limits subsequent history recovery requests', async () => {
+    const { roomId, send } = await fixture();
+    const catalog = {
+      roomId, revision: 1, fetchToken: 'f'.repeat(43), writeToken: 'w'.repeat(43),
+      sealed: { iv: 'i'.repeat(16), ciphertext: 'c'.repeat(4 * 1024 * 1024) },
+    };
+    const save = await send('/api/browser-access-catalogs/' + 'x'.repeat(22), 'PUT', JSON.stringify(catalog));
+    expect(save.status).toBe(200);
+    expect(await save.json()).toEqual({ revision: 1 });
+    const follow = `/api/rooms/${roomId}/chamber-history-recovery/${crypto.randomUUID()}`;
+    const overLimit = await send(follow, 'POST', '{}'.padEnd(8193));
+    expect(overLimit.status).toBe(413);
+    expect(await overLimit.json()).toMatchObject({ code: 'BODY_TOO_LARGE' });
+  });
+
   it('configures the public proxy to replace forwarding headers while retaining edge budgets', async () => {
     const config = await readFile(new URL('../deploy/nginx-ai.shui.click.conf', import.meta.url), 'utf8');
     expect(config).not.toContain('$proxy_add_x_forwarded_for');

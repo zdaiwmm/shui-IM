@@ -189,6 +189,10 @@ Compose runs that worker once at startup and then every 24 hours by default. It 
 
 Unchanged completed attachment chunks may share inodes **between backup points only**, after checking actual bytes; live chunks and restored files never share those inodes. Databases stay independent. Creation, verification and retention share a process lock, and failed creation removes its own staging directory. Older interrupted directories require a separate reviewed inventory. This reduces duplicate attachment space but does not protect against shared-block corruption or disk loss. See the [storage contract](docs/requirements/2026-09-24-storage-calls/storage-contract.md) for migration, online-message windows and cache limits.
 
+The macOS runner holds an exclusive SQLite transaction on the permanent `.backup.lock` file. A killed process releases its kernel lock. A directory at that path belongs to the previous mkdir-based runner and blocks the new runner. Review any such directory and quiesce older runners during migration. Leave the permanent lock file in place while workers can run.
+
+Before creating a local or Mac snapshot, the holder reports interrupted staging directories as `backup_partials_present` with their count and allocated bytes. The inventory counts hard links once across those directories, can include blocks shared with retained snapshots, and leaves all entries intact. An unreadable inventory produces `backup_partial_inventory_failed`. Local SQLite copies check the selected capacity policy against the database size and remaining pages, and new blob copies reserve each chunk before writing. The Mac success event records receive, snapshot verification, and historical retention times separately as `transferMs`, `verificationMs`, and `retentionMs`.
+
 The public expression catalog stores its original images and publication state in the same SQLite database,
 so online snapshots and restore include it. Public catalog bytes are separate from encrypted chat attachments.
 Interrupted acquisition jobs remain interrupted after restart and require a new explicit administrator action.

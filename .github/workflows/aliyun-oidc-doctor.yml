@@ -51,7 +51,7 @@ jobs:
           audience: sts.aliyuncs.com
 
       - name: Install Alibaba Cloud CLI
-        uses: aliyun/setup-aliyun-cli-action@v1
+        uses: aliyun/setup-aliyun-cli-action@09a5f86915bb556e27bf050e9a5e339aeb073df5 # v1
         with:
           version: 3.4.11
 

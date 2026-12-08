@@ -1,3 +1,4 @@
+import { statfsSync } from 'node:fs';
 import { statfs } from 'node:fs/promises';
 
 const GiB = 1024 ** 3;
@@ -25,6 +26,10 @@ export function assertBackupCapacity(stats, { policy = 'strict', pendingBytes = 
   if (available < 8 * GiB + pendingBytes || (policy === 'strict' && usedPercent >= 80) || inodeUsed >= 80) {
     throw new Error('BACKUP_CAPACITY_LOW');
   }
+}
+
+export function checkBackupCapacitySync(directory, options) {
+  assertBackupCapacity(statfsSync(directory), options);
 }
 
 export async function checkBackupCapacity(directory, options) {

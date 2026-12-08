@@ -1,6 +1,9 @@
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { downloadCIImage, artifactName, findCIImageArtifact } from './ci-image.mjs';
 import { repository, verifySuccessfulCI } from './release-ci.mjs';
 import { isMainModule } from './release-runtime.mjs';
@@ -25,22 +28,33 @@ export function command(program, args, options = {}) {
 export function requireAncestor(comparison, ancestor) {
   if (!['ahead', 'identical'].includes(comparison.status) || comparison.merge_base_commit?.sha !== ancestor) throw new Error('Not an approved forward main release');
 }
-export function invocationResult(payload, invokeId, instance = production.instance) {
+export function invocationResult(payload, invokeId, frame, instance = production.instance) {
   const result = payload.InvocationResult;
   if (!result || result.InvokeId !== invokeId || result.InstanceId !== instance || result.InvokeUser !== 'admin') throw new Error('Cloud invocation identity mismatch');
   if (['Pending', 'Running'].includes(result.InvocationStatus)) return null;
   if (result.InvocationStatus !== 'Success' || result.ExitCode !== 0) throw new Error(`PRODUCTION_STATE_UNRESOLVED status=${result.InvocationStatus}; inspect before retrying`);
   if (typeof result.Output !== 'string' || Buffer.byteLength(result.Output) >= 24000) throw new Error('Missing or possibly truncated cloud output');
-  // SWAS returns command output as Base64, including successful preflight and
-  // deployment receipts. Buffer's decoder is permissive; require canonical
-  // encoding and valid UTF-8 before interpreting any production markers.
-  const decoded = Buffer.from(result.Output, 'base64');
-  if (decoded.toString('base64') !== result.Output) throw new Error('Invalid cloud output encoding');
-  try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(decoded);
-  } catch {
-    throw new Error('Invalid cloud output text');
+  // SWAS documents UTF-8 text but also shows Base64 output. Bind either
+  // representation to this invocation's stage and require both sentinels.
+  const prefix = frame + ' BEGIN\n', suffix = '\n' + frame + ' END';
+  let output = result.Output;
+  if (!output.startsWith(prefix)) {
+    const decoded = Buffer.from(output, 'base64');
+    if (decoded.toString('base64') !== output) throw new Error('Invalid cloud output encoding');
+    output = new TextDecoder('utf-8', { fatal: true }).decode(decoded);
   }
+  if (output.endsWith('\n')) output = output.slice(0, -1);
+  if (!output.startsWith(prefix) || !output.endsWith(suffix)) throw new Error('Incomplete or mismatched cloud output');
+  return output.slice(prefix.length, -suffix.length);
+}
+export function framedCloudCommand(script, frame) {
+  if (!/^QR_[a-z0-9-]+_[0-9a-f-]{36}$/.test(frame)) throw new Error('Invalid cloud output frame');
+  // Keep the subshell outside shell conditionals so the payload retains errexit.
+  const content = `set -e\nprintf '%s\\n' '${frame} BEGIN'\n(\n${script}\n)\nprintf '\\n%s' '${frame} END'\n`;
+  // RunCommand accepts text. Budget the service's subsequent Base64 form
+  // against the conservative decimal interpretation of its 18 KB command limit.
+  if (Buffer.from(content).toString('base64').length > 18_000) throw new Error('Cloud command exceeds encoded payload limit');
+  return content;
 }
 export function cloudAPI(action, parameters, run = command) {
   const args = Object.entries({ RegionId: production.region, ...parameters }).flatMap(([key, value]) => [`--${key}`, String(value)]);
@@ -50,15 +64,17 @@ export function cloudAPI(action, parameters, run = command) {
   return JSON.parse(run('aliyun', ['swas-open', action, '--region', production.region, '--endpoint', `swas.${production.region}.aliyuncs.com`, '--method', 'POST', '--secure', '--retry-count', '0', '--connect-timeout', '10', '--read-timeout', '30', '--force', ...args]));
 }
 export async function invoke(script, label, receipt, run = command, persist = saveReceipt) {
+  const frame = `QR_${label}_${randomUUID()}`;
+  const content = framedCloudCommand(script, frame);
   receipt.status = `submitting-${label}`;
   persist(receipt);
-  const result = cloudAPI('RunCommand', { InstanceId: production.instance, Name: `quiet-room-${label}`, Type: 'RunShellScript', WorkingUser: 'admin', WorkingDir: '/tmp', Timeout: 3600, EnableParameter: false, CommandContent: script }, run);
+  const result = cloudAPI('RunCommand', { InstanceId: production.instance, Name: `quiet-room-${label}`, Type: 'RunShellScript', WorkingUser: 'admin', WorkingDir: '/tmp', Timeout: 3600, EnableParameter: false, CommandContent: content }, run);
   if (!/^t-[a-zA-Z0-9-]+$/.test(result.InvokeId ?? '')) throw new Error('PRODUCTION_STATE_UNRESOLVED missing invocation ID');
   receipt.invocations.push({ label, id: result.InvokeId, status: 'submitted' });
   persist(receipt);
   for (let count = 0; count < 240; count++) {
     await new Promise(resolve => setTimeout(resolve, 5000));
-    const output = invocationResult(cloudAPI('DescribeInvocationResult', { InstanceId: production.instance, InvokeId: result.InvokeId }, run), result.InvokeId);
+    const output = invocationResult(cloudAPI('DescribeInvocationResult', { InstanceId: production.instance, InvokeId: result.InvokeId }, run), result.InvokeId, frame);
     if (output !== null) {
       receipt.invocations.at(-1).status = 'success';
       persist(receipt);
@@ -71,6 +87,8 @@ function saveReceipt(receipt) {
   writeFileSync(path.join(process.env.RUNNER_TEMP, 'quiet-room-cloud-receipt.json'), JSON.stringify(receipt, null, 2) + '\n', { mode: 0o600 });
 }
 const preflight = `set -eu
+command -v openssl >/dev/null
+test -w /dev/shm
 sudo -n /usr/local/sbin/quiet-room-capacity preflight
 sudo -n /usr/local/sbin/quiet-room-deploy --describe
 printf 'LIVE_SHA='
@@ -89,8 +107,31 @@ async function signedLocation(artifactId) {
   const location = response.headers.get('location');
   const url = new URL(location);
   if (url.protocol !== 'https:' || url.username || url.password || url.port || !(url.hostname.endsWith('.blob.core.windows.net') || url.hostname.endsWith('.actions.githubusercontent.com'))) throw new Error('Unexpected artifact ticket host');
-  console.log(`::add-mask::${location}`);
   return location;
+}
+// Only this process and the target stream reader handle the download ticket.
+// The recipient certificate comes from the authenticated invocation on the fixed instance.
+export function sealCloudPayload(payload, certificate, run = command) {
+  if (certificate.length > 8192 || !/^-----BEGIN CERTIFICATE-----\n[A-Za-z0-9+/=\n]+\n-----END CERTIFICATE-----$/.test(certificate.trim())) throw new Error('Invalid cloud recipient certificate');
+  const directory = mkdtempSync(path.join(tmpdir(), 'quiet-room-recipient-'));
+  try {
+    const recipient = path.join(directory, 'recipient.pem');
+    writeFileSync(recipient, certificate, { mode: 0o600 });
+    return run('openssl', ['cms', '-encrypt', '-binary', '-outform', 'PEM', '-aes256', '-recip', recipient,
+      '-keyopt', 'rsa_padding_mode:oaep', '-keyopt', 'rsa_oaep_md:sha256'], { input: JSON.stringify(payload) });
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+export function cloudStreamScript(transferId, envelope) {
+  if (!/^[0-9a-f-]{36}$/.test(transferId)) throw new Error('Invalid cloud transfer identity');
+  if (envelope !== undefined && !/^-----BEGIN CMS-----\n[A-Za-z0-9+/=\n]+\n-----END CMS-----$/.test(envelope)) throw new Error('Invalid cloud ticket envelope');
+  const source = gzipSync(readFileSync(new URL('./server-image-stream.py', import.meta.url))).toString('base64');
+  const mode = envelope === undefined ? 'recipient' : 'deploy';
+  const script = `set -eu\npython3 -c 'import base64,gzip; exec(compile(gzip.decompress(base64.b64decode("${source}")),"server-image-stream.py","exec"))' ${mode} ${transferId}` +
+    (envelope === undefined ? '\n' : ` <<'QUIET_ROOM_CMS'\n${envelope}\nQUIET_ROOM_CMS\n`);
+  return script;
 }
 export async function cloudPublish(sha, { doctor = false, run = command, invokeCommand = invoke } = {}) {
   if (!shaPattern.test(sha ?? '') || process.env.GITHUB_ACTIONS !== 'true' || process.env.GITHUB_REPOSITORY !== repository || process.env.GITHUB_REF !== 'refs/heads/main' || process.env.GITHUB_EVENT_NAME !== 'workflow_dispatch' || process.env.GITHUB_RUN_ATTEMPT !== '1') throw new Error('Protected main manual workflow required');
@@ -131,13 +172,10 @@ export async function cloudPublish(sha, { doctor = false, run = command, invokeC
   receipt.manifest = manifest;
   receipt.status = 'dispatching';
   saveReceipt(receipt);
-  // Fresh ticket is obtained only after all slow CI validation is complete.
+  const transferId = randomUUID();
+  const certificate = await invokeCommand(cloudStreamScript(transferId), 'ticket-recipient', receipt, run);
   const payload = { manifest, previousSha, size: artifacts[0].size_in_bytes, url: await signedLocation(artifacts[0].id) };
-  const source = readFileSync(new URL('./server-image-stream.py', import.meta.url)).toString('base64');
-  const data = Buffer.from(JSON.stringify(payload)).toString('base64');
-  console.log(`::add-mask::${data}`);
-  const script = `set -eu\npython3 -c 'import base64,io,sys; sys.stdin=io.StringIO(base64.b64decode("${data}").decode()); exec(compile(base64.b64decode("${source}"),"server-image-stream.py","exec"))'`;
-  if (Buffer.byteLength(script) > 16 * 1024) throw new Error('Cloud command exceeds bounded payload');
+  const script = cloudStreamScript(transferId, sealCloudPayload(payload, certificate, run));
   const output = await invokeCommand(script, `deploy-${sha.slice(0, 12)}`, receipt, run);
   if (!output.split('\n').some(line => line.startsWith(`DEPLOY_OK sha=${sha} `)) || !output.split('\n').includes(`STREAM_VERIFIED sha=${sha} image=${image.imageId}`)) throw new Error('PRODUCTION_STATE_UNRESOLVED missing exact helper receipt');
   const live = parsePreflight(await invokeCommand(preflight, 'postflight', receipt, run));

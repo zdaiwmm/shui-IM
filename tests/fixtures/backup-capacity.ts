@@ -11,6 +11,9 @@ export const availableBackupSpace = Object.freeze({
 // Fix only their disk-admission precondition; run the real policy on every call.
 // Production code and its default statfs probe have no test bypass or new option.
 export function useAvailableBackupSpace() {
+  vi.spyOn(capacity, 'checkBackupCapacitySync').mockImplementation((_root, options) => {
+    capacity.assertBackupCapacity(availableBackupSpace, options);
+  });
   return vi.spyOn(capacity, 'checkBackupCapacity').mockImplementation(async (_root, options) => {
     capacity.assertBackupCapacity(availableBackupSpace, options);
   });

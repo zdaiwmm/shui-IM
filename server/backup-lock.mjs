@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 
 /** Linux kernel lock survives container namespaces and releases on process exit. */
 export async function withBackupLock(root, operation) {
@@ -17,6 +18,19 @@ export async function withBackupLock(root, operation) {
       });
       return await operation();
     } finally { child.stdin.end(); await exited; }
+  }
+  if (process.platform === 'darwin') {
+    // Reuse the old mkdir name so an older runner cannot acquire a second lock.
+    // SQLite holds the file lock in this process. SIGKILL releases it in the kernel.
+    let lock;
+    try {
+      lock = new DatabaseSync(path.join(root, '.backup.lock'), { timeout: 0 });
+      lock.exec('BEGIN EXCLUSIVE');
+    } catch {
+      lock?.close();
+      throw new Error('BACKUP_BUSY_OR_LOCK_UNAVAILABLE');
+    }
+    try { return await operation(); } finally { lock.close(); }
   }
   // Development fallback is fail-closed after an interrupted process; never steal a lock.
   const lock = path.join(root, '.backup.lock');
