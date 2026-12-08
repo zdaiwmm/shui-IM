@@ -126,12 +126,12 @@ describe('early real-path preparation orchestration', () => {
     const invokeCommand = async (_script: string, label: string) => {
       trace.push(label);
       expect(label).toBe('preflight');
-      return JSON.stringify({ imageProtocol: 1, expectedPreviousProtocol: 1, publicOrigin: production.origin }) + '\nLIVE_SHA=' + 'c'.repeat(40);
+      return JSON.stringify({ imageProtocol: 1, expectedPreviousProtocol: 1, publicOrigin: production.origin }) + '\nTICKET_PYTHON=3.6.15\nLIVE_SHA=' + 'c'.repeat(40);
     };
     const operation = cloudPublish(sha, { doctor: true, run, invokeCommand });
     if (ready) {
       await operation;
-      expect(JSON.parse(readFileSync(path.join(directory, 'quiet-room-cloud-receipt.json'), 'utf8'))).toMatchObject({ status: 'PREFLIGHT_OK', artifact: { id: 7, runId: 42 } });
+      expect(JSON.parse(readFileSync(path.join(directory, 'quiet-room-cloud-receipt.json'), 'utf8'))).toMatchObject({ status: 'PREFLIGHT_OK', ticketPython: '3.6.15', artifact: { id: 7, runId: 42 } });
     } else await expect(operation).rejects.toThrow('has not passed');
     expect(trace.indexOf('preflight')).toBeLessThan(trace.findIndex(item => item.includes('runs?')));
     expect(trace.some(item => item.includes('download') || item.includes('deploy-'))).toBe(false);
