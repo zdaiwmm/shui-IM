@@ -121,65 +121,90 @@ function bearerToken(request) {
   return value.slice(7);
 }
 
+const publicErrors = new Map([
+  ['CALL_CONFIG_INVALID', [503, '通话网络配置暂不可用']],
+  ['BODY_TOO_LARGE', [413, '上传内容过大']],
+  ['INVALID_JSON', [400, '请求格式不正确']],
+  ['ROOM_NOT_FOUND', [404, '会话不存在']],
+  ['ROOM_SEALED', [409, '会话已经绑定两台设备']],
+  ['INVALID_BLOB', [404, '图片数据不存在或尚未完成']],
+  ['CHUNK_CONFLICT', [409, '图片分块与已上传内容冲突']],
+  ['BLOB_CONFLICT', [409, '图片续传参数与原上传不一致']],
+  ['BLOB_INCOMPLETE', [409, '图片分块尚未完整上传']],
+  ['BLOB_SIZE_MISMATCH', [409, '图片分块总大小不正确']],
+  ['BLOB_QUOTA', [413, '附件超过单文件限制']],
+  ['STORAGE_QUOTA', [507, '会话存储配额已用尽']],
+  ['TOO_MANY_UPLOADS', [429, '未完成的图片上传过多，请先续传或等待清理']],
+  ['INVALID_RECEIPT', [400, '送达回执与消息不匹配']],
+  ['RECEIPT_CONFLICT', [409, '送达回执与已记录内容冲突']],
+  ['INVALID_MESSAGE', [400, '消息格式不正确']],
+  ['MESSAGE_CONFLICT', [409, '消息标识与已记录消息冲突']],
+  ['MESSAGE_WINDOW_UPGRADE_REQUIRED', [409, '请先让所有设备打开最新版，再继续同步']],
+  ['MESSAGE_RETRY_EXPIRED', [410, '这条消息的在线确认记录已过期，请核对本机历史后处理，系统不会自动重发为新消息']],
+  ['MLS_UPDATE_REQUIRED', [409, '正在更新消息密钥']],
+  ['MESSAGE_QUOTA', [507, '会话消息存储配额已用尽']],
+  ['MLS_WELCOME_CONFLICT', [409, 'MLS 会话欢迎消息与已保存内容冲突']],
+  ['PROTOCOL_MISMATCH', [409, '加入设备不支持该会话的加密协议']],
+  ['INVALID_DEVICE_TOKEN', [400, '设备访问凭证格式不正确']],
+  ['INVALID_UNREAD_OBSERVER', [400, '未读计数请求格式不正确']],
+  ['INVALID_DEVICE_LINK', [400, '设备链接无效或已经过期']],
+  ['DEVICE_LINK_CLAIMED', [409, '设备链接已经被另一台设备使用']],
+  ['DEVICE_LIMIT', [409, '每位参与者最多使用三台设备']],
+  ['MLS_EVENT_CONFLICT', [409, 'MLS 设备变更与已记录内容冲突']],
+  ['MLS_EVENT_STALE', [409, 'MLS 设备状态已更新，请刷新后重试']],
+  ['MLS_EPOCH_STALE', [409, '加密设备状态已更新，消息正在使用新密钥重新加密']],
+  ['INVALID_MLS_EVENT', [400, 'MLS 设备变更与待处理设备不匹配']],
+  ['LAST_ROLE_DEVICE', [409, '不能移除该参与者的最后一台设备']],
+  ['INVALID_RECOVERY_REQUEST', [400, '恢复请求无效，或原设备已被替换']],
+  ['UNAUTHORIZED', [401, '设备凭证无效或已停用']],
+  ['INVITATION_ENDED', [410, '邀请已结束，请让邀请方重新发起邀请']],
+  ['INVITATION_CODE_EXPIRED', [410, '验证码已超时，请重新获取验证码']],
+  ['INVITATION_CLAIMED', [409, '该密室已被其他人进入，请联系邀请方']],
+  ['ROOM_CREATE_CONFLICT', [409, '本次密室创建凭据不一致，请保留本机身份后重试']],
+  ['INVITATION_CODE_INVALID', [400, '验证码不正确，请核对本次请求编号后重试']],
+  ['BACKUP_QUOTA', [413, '备份容量不足，已保留先前的有效备份']],
+  ['TRANSFER_LIMIT', [429, '同时进行的附件任务过多，请稍后重试']],
+  ['BACKUP_NOT_FOUND', [404, '部分备份内容缺失，请保留已验证的记录']],
+  ['INVALID_BACKUP', [400, '备份格式或身份范围不正确']],
+  ['BACKUP_CONFLICT', [409, '备份版本发生冲突，请重新验证后重试']],
+  ['PERSONAL_IDENTITY_NOT_FOUND', [404, '未找到此身份的空间，请核对助记词及备份状态']],
+  ['PERSONAL_PROOF_EXPIRED', [410, '身份验证已使用或过期，请重新验证']],
+  ['INVALID_PERSONAL_DEVICE', [400, '新设备的身份或授权范围不正确']],
+  ['PEER_NOT_READY', [409, '请让另一位参与者先解锁已有设备']],
+  ['PERSONAL_IDENTITY_REQUIRED', [409, '请在新设备使用自己的助记词找回身份，再申请对方批准']],
+  ['ROOM_CLOSED', [410, '密室已关闭。双方分别验证自己的助记词后，可共同恢复']],
+  ['RECOVERY_ALREADY_PENDING', [409, '该设备已有恢复请求，请完成或等待过期后重试']],
+  ['RECOVERY_REQUIRES_UPGRADE', [409, '请先让其它已授权设备打开最新版，再重试恢复']],
+  ['RECOVERY_EXPIRED', [410, '恢复请求已过期，请重新输入恢复码获取备份']],
+  ['ACCESS_CONFLICT', [409, '接入请求已变更']],
+  ['ACCESS_EXPIRED', [410, '接入请求已过期']],
+  ['ACCESS_QUOTA', [429, '接入请求过多']],
+  ['INVALID_BROWSER_ACCESS', [400, '浏览器接入请求不可用']],
+  ['INVALID_DIRECTORY', [400, '目录格式不正确']],
+  ['DIRECTORY_CONFLICT', [409, '目录版本冲突']],
+  ['INVALID_BACKUP_REPLACEMENT', [400, '备份接替请求无效']],
+  ['BACKUP_ARCHIVE_CONFLICT', [409, '归档版本冲突']],
+  ['BACKUP_ARCHIVE_MISSING', [409, '部分归档缺失']],
+  ['BACKUP_DISABLED', [409, '备份已停用']],
+  ['BACKUP_PREFERENCE_CONFLICT', [409, '备份设置已变更']],
+  ['BACKUP_UNAVAILABLE', [404, '备份不可用']],
+  ['INVALID_REPAIR_LINK', [400, '修复链接无效或已过期']],
+  ['REPAIR_LINK_CLAIMED', [409, '修复链接已经被使用']],
+  ['REPAIR_SOURCE_UNAVAILABLE', [409, '待修复设备不可用']],
+  ['ARCHIVE_WRITER_AUTHORIZATION_REQUIRED', [403, '归档写入未获授权']],
+  ['MEMBER_NOT_FOUND', [404, '设备不存在']],
+  ['SYNC_RECORD_TOO_LARGE', [413, '同步记录过大']],
+  ['ROOM_CLEANUP_CONFLICT', [409, '空间清理状态已变化']],
+]);
+
+function publicErrorCode(error) {
+  if (error instanceof SyntaxError) return 'INVALID_JSON';
+  return error instanceof Error && publicErrors.has(error.message) ? error.message : 'INTERNAL_ERROR';
+}
+
 function normalizeError(error) {
-  const code = error instanceof Error ? error.message : 'INTERNAL_ERROR';
-  const known = new Map([
-    ['CALL_CONFIG_INVALID', [503, '通话网络配置暂不可用']],
-    ['BODY_TOO_LARGE', [413, '上传内容过大']],
-    ['INVALID_JSON', [400, '请求格式不正确']],
-    ['ROOM_NOT_FOUND', [404, '会话不存在']],
-    ['ROOM_SEALED', [409, '会话已经绑定两台设备']],
-    ['INVALID_BLOB', [404, '图片数据不存在或尚未完成']],
-    ['CHUNK_CONFLICT', [409, '图片分块与已上传内容冲突']],
-    ['BLOB_CONFLICT', [409, '图片续传参数与原上传不一致']],
-    ['BLOB_INCOMPLETE', [409, '图片分块尚未完整上传']],
-    ['BLOB_SIZE_MISMATCH', [409, '图片分块总大小不正确']],
-    ['BLOB_QUOTA', [413, '附件超过单文件限制']],
-    ['STORAGE_QUOTA', [507, '会话存储配额已用尽']],
-    ['TOO_MANY_UPLOADS', [429, '未完成的图片上传过多，请先续传或等待清理']],
-    ['INVALID_RECEIPT', [400, '送达回执与消息不匹配']],
-    ['RECEIPT_CONFLICT', [409, '送达回执与已记录内容冲突']],
-    ['INVALID_MESSAGE', [400, '消息格式不正确']],
-    ['MESSAGE_CONFLICT', [409, '消息标识与已记录消息冲突']],
-    ['MESSAGE_WINDOW_UPGRADE_REQUIRED', [409, '请先让所有设备打开最新版，再继续同步']],
-    ['MESSAGE_RETRY_EXPIRED', [410, '这条消息的在线确认记录已过期，请核对本机历史后处理，系统不会自动重发为新消息']],
-    ['MLS_UPDATE_REQUIRED', [409, '正在更新消息密钥']],
-    ['MESSAGE_QUOTA', [507, '会话消息存储配额已用尽']],
-    ['MLS_WELCOME_CONFLICT', [409, 'MLS 会话欢迎消息与已保存内容冲突']],
-    ['PROTOCOL_MISMATCH', [409, '加入设备不支持该会话的加密协议']],
-    ['INVALID_DEVICE_TOKEN', [400, '设备访问凭证格式不正确']],
-    ['INVALID_UNREAD_OBSERVER', [400, '未读计数请求格式不正确']],
-    ['INVALID_DEVICE_LINK', [400, '设备链接无效或已经过期']],
-    ['DEVICE_LINK_CLAIMED', [409, '设备链接已经被另一台设备使用']],
-    ['DEVICE_LIMIT', [409, '每位参与者最多使用三台设备']],
-    ['MLS_EVENT_CONFLICT', [409, 'MLS 设备变更与已记录内容冲突']],
-    ['MLS_EVENT_STALE', [409, 'MLS 设备状态已更新，请刷新后重试']],
-    ['MLS_EPOCH_STALE', [409, '加密设备状态已更新，消息正在使用新密钥重新加密']],
-    ['INVALID_MLS_EVENT', [400, 'MLS 设备变更与待处理设备不匹配']],
-    ['LAST_ROLE_DEVICE', [409, '不能移除该参与者的最后一台设备']],
-    ['INVALID_RECOVERY_REQUEST', [400, '恢复请求无效，或原设备已被替换']],
-    ['UNAUTHORIZED', [401, '设备凭证无效或已停用']],
-    ['INVITATION_ENDED', [410, '邀请已结束，请让邀请方重新发起邀请']],
-    ['INVITATION_CODE_EXPIRED', [410, '验证码已超时，请重新获取验证码']],
-    ['INVITATION_CLAIMED', [409, '该密室已被其他人进入，请联系邀请方']],
-    ['ROOM_CREATE_CONFLICT', [409, '本次密室创建凭据不一致，请保留本机身份后重试']],
-    ['INVITATION_CODE_INVALID', [400, '验证码不正确，请核对本次请求编号后重试']],
-    ['BACKUP_QUOTA', [413, '备份容量不足，已保留先前的有效备份']],
-    ['TRANSFER_LIMIT', [429, '同时进行的附件任务过多，请稍后重试']],
-    ['BACKUP_NOT_FOUND', [404, '部分备份内容缺失，请保留已验证的记录']],
-    ['INVALID_BACKUP', [400, '备份格式或身份范围不正确']],
-    ['BACKUP_CONFLICT', [409, '备份版本发生冲突，请重新验证后重试']],
-    ['PERSONAL_IDENTITY_NOT_FOUND', [404, '未找到此身份的空间，请核对助记词及备份状态']],
-    ['PERSONAL_PROOF_EXPIRED', [410, '身份验证已使用或过期，请重新验证']],
-    ['INVALID_PERSONAL_DEVICE', [400, '新设备的身份或授权范围不正确']],
-    ['PEER_NOT_READY', [409, '请让另一位参与者先解锁已有设备']],
-    ['PERSONAL_IDENTITY_REQUIRED', [409, '请在新设备使用自己的助记词找回身份，再申请对方批准']],
-    ['ROOM_CLOSED', [410, '密室已关闭。双方分别验证自己的助记词后，可共同恢复']],
-    ['RECOVERY_ALREADY_PENDING', [409, '该设备已有恢复请求，请完成或等待过期后重试']],
-    ['RECOVERY_REQUIRES_UPGRADE', [409, '请先让其它已授权设备打开最新版，再重试恢复']],
-    ['RECOVERY_EXPIRED', [410, '恢复请求已过期，请重新输入恢复码获取备份']],
-  ]);
-  const [status, message] = known.get(code) ?? [500, '服务器暂时无法处理请求'];
+  const code = publicErrorCode(error);
+  const [status, message] = publicErrors.get(code) ?? [500, '服务器暂时无法处理请求'];
   return [status, message, code];
 }
 
@@ -624,7 +649,7 @@ export async function startServer(options = {}) {
           const action = request.method === 'GET' ? (id ? 'status' : 'list') : request.method === 'POST' ? 'create' : request.method === 'PUT' ? 'approve' : 'cancel';
           if (!id && action !== 'list') throw new Error('INVALID_BROWSER_ACCESS');
           json(request,response,200,store.browserAccess.mail(mailbox,bearerToken(request),id,action,body));
-        } catch(error) { const code=error instanceof Error?error.message:''; json(request,response,code==='UNAUTHORIZED'?401:code==='ACCESS_EXPIRED'?410:400,{error:'浏览器接入请求不可用',code}); }
+        } catch(error) { const code=publicErrorCode(error); json(request,response,code==='UNAUTHORIZED'?401:code==='ACCESS_EXPIRED'?410:400,{error:'浏览器接入请求不可用',code}); }
         return;
       }
       const spaceCapacity = pathname.match(new RegExp(`^/api/rooms/(${ID_PATTERN})/browser-access-capacity$`));
@@ -634,8 +659,8 @@ export async function startServer(options = {}) {
           const body = JSON.parse((await readBody(request, 20000)).toString('utf8'));
           json(request, response, 200, await store.browserAccess.capacity(spaceCapacity[1], body));
         } catch (error) {
-          const code = error instanceof Error ? error.message : '';
-          json(request, response, code === 'UNAUTHORIZED' ? 401 : 400, { error: '无法确认此空间的设备数量', code: code || 'INVALID_BROWSER_ACCESS' });
+          const code = publicErrorCode(error);
+          json(request, response, code === 'UNAUTHORIZED' ? 401 : 400, { error: '无法确认此空间的设备数量', code });
         }
         return;
       }
@@ -657,7 +682,7 @@ export async function startServer(options = {}) {
             result=store.browserAccess.dismiss(roomId,id,peer?.deviceId,bearerToken(request));
           } else throw new Error('INVALID_BROWSER_ACCESS');
           json(request,response,200,result);
-        } catch(error) { const code=error instanceof Error?error.message:''; json(request,response,code==='UNAUTHORIZED'?401:code==='ACCESS_EXPIRED'?410:409,{error:code==='DEVICE_LIMIT'?'此空间已达到三台设备上限':code==='PEER_NOT_READY'?'请等待对方完成空间建立':'空间授权请求未完成',code}); }
+        } catch(error) { const code=publicErrorCode(error); json(request,response,code==='UNAUTHORIZED'?401:code==='ACCESS_EXPIRED'?410:409,{error:code==='DEVICE_LIMIT'?'此空间已达到三台设备上限':code==='PEER_NOT_READY'?'请等待对方完成空间建立':'空间授权请求未完成',code}); }
         return;
       }
 
@@ -673,7 +698,7 @@ export async function startServer(options = {}) {
             : mailbox.save(ownDirectory[1],token,JSON.parse((await readBody(request,2200000)).toString('utf8')));
           json(request,response,200,result);
         } catch (error) {
-          const code = error instanceof Error ? error.message : '';
+          const code = publicErrorCode(error);
           json(request,response,code === 'UNAUTHORIZED' ? 401 : code === 'DIRECTORY_CONFLICT' ? 409 : 400,{error:'本人密室目录暂不可用',code});
         }
         return;
@@ -700,7 +725,7 @@ export async function startServer(options = {}) {
           } else result = directoryStore.fetch(directory[1], token);
           json(request, response, 200, result);
         } catch (error) {
-          const code = error instanceof Error ? error.message : '';
+          const code = publicErrorCode(error);
           const status = code === 'BACKUP_UNAVAILABLE' ? 404 : code === 'UNAUTHORIZED' ? 401 : code === 'BACKUP_CONFLICT' ? 409 : code === 'BACKUP_QUOTA' ? 413 : 400;
           json(request, response, status, { error: '空间目录暂不可用', code });
         }
@@ -717,7 +742,7 @@ export async function startServer(options = {}) {
           const change = request.method === 'PUT' ? await readJson(request) : undefined;
           json(request, response, 200, store.cloudBackups.preference(backupPreference[1], bearerToken(request), change));
         } catch (error) {
-          const code = error instanceof Error ? error.message : '';
+          const code = publicErrorCode(error);
           if (!/^(INVALID_BACKUP|BACKUP_|UNAUTHORIZED)/.test(code) && !(error instanceof SyntaxError)) throw error;
           json(request, response, code === 'UNAUTHORIZED' ? 401 : code.includes('CONFLICT') ? 409 : 400, { code, error: '设置未保存，请重试' });
         }
@@ -748,7 +773,7 @@ export async function startServer(options = {}) {
             : store.cloudBackups.getPart(archiveRead[1], archiveRead[2], token);
           json(request, response, 200, result);
         } catch (error) {
-          const code = error instanceof Error ? error.message : '';
+          const code = publicErrorCode(error);
           if (/^(INVALID_BACKUP|BACKUP_|UNAUTHORIZED)/.test(code) || error instanceof SyntaxError) {
             const status = code === 'BACKUP_UNAVAILABLE' || code === 'UNAUTHORIZED' ? 401 : code.includes('CONFLICT') ? 409 : code === 'BACKUP_QUOTA' ? 413 : 400;
             json(request, response, status, { error: status === 401 ? '备份不存在、已停用或凭据不正确' : '备份保存失败，请重试', code });
@@ -815,7 +840,7 @@ export async function startServer(options = {}) {
           await store.cleanupDeletedRooms().catch(() => console.error('Deleted room file cleanup pending'));
           json(request, response, 200, result);
         } catch (cause) {
-          const code = cause instanceof Error ? cause.message : '';
+          const code = publicErrorCode(cause);
           json(request, response, code === 'UNAUTHORIZED' ? 401 : ['ROOM_SEALED', 'BACKUP_CONFLICT'].includes(code) ? 409 : 400,
             { error: code === 'ROOM_SEALED' ? '对方已经加入，这个空间不能再销毁' : '空间未能删除，请刷新后重试', code });
         }
@@ -1572,6 +1597,7 @@ export async function startServer(options = {}) {
         if (!action && request.method === 'GET') { json(request,response,200,store.blobStatus(roomId,blobId)); return; }
         if (action === 'complete' && request.method === 'POST') {
           if (!allowWrite(request,response,'blob-complete',roomId,grant.deviceId)) return;
+          faultStage = 'upload.complete';
           const completed = await store.completeBlob(roomId,blobId,grant.deviceId);
           blobTransfers.read(token,roomId,blobId,'upload'); json(request,response,200,completed); return;
         }
@@ -1580,6 +1606,7 @@ export async function startServer(options = {}) {
           if (!Number.isSafeInteger(index) || index < 0 || index >= store.blobStatus(roomId,blobId).chunkCount) { json(request,response,400,{error:'INVALID_CHUNK_INDEX'}); return; }
           if (request.method === 'PUT') {
             if (!allowWrite(request,response,'blob-transfer-chunk',roomId,grant.deviceId)) return;
+            faultStage = 'upload.write';
             const bytes = await readBody(request,MAX_CHUNK_BYTES);
             blobTransfers.read(token,roomId,blobId,'upload');
             await store.putBlobChunk(roomId,blobId,index,bytes,grant.deviceId);
@@ -1691,7 +1718,7 @@ export async function startServer(options = {}) {
       const [status, message, code] = normalizeError(error);
       const faultId = faultStage && faults?.server(faultStage,error,request.headers['x-client-release']);
       if (faultId) response.setHeader('X-Fault-Id',faultId);
-      if (status === 500 && !faultStage) console.error('Request failed:', error instanceof Error ? error.message : 'unknown');
+      if (status === 500 && !faultStage) console.error('Request failed:', code);
       json(request, response, status, { error: message, code: faultStage && status === 500 ? 'INTERNAL_ERROR' : code });
     }
   });
