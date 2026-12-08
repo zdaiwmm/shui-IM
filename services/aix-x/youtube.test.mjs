@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
@@ -117,6 +117,71 @@ it('authenticates tickets, refreshes stale URLs, and streams partial bytes until
     client.abort();
     await aborted;
   } finally {
+    const closed = once(server, 'close');
+    server.close();
+    server.closeAllConnections();
+    await closed;
+  }
+});
+
+it.skipIf(process.platform === 'win32')('terminates the extractor and its helper on cancellation', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'aix-youtube-process-'));
+  const pidfile = join(directory, 'helper.pid');
+  const binary = join(directory, 'fixture-extractor');
+  const controller = new AbortController();
+  let helperPid;
+  try {
+    await writeFile(binary, `#!/usr/bin/env node
+const { spawn } = require('node:child_process');
+const { writeFileSync } = require('node:fs');
+const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+writeFileSync(${JSON.stringify(pidfile)}, String(child.pid));
+setInterval(() => {}, 1000);
+`, { mode: 0o700 });
+    const done = createYouTubeExtractor({ binary })(videoId, controller.signal);
+    await vi.waitFor(async () => { helperPid = Number(await readFile(pidfile, 'utf8')); expect(helperPid).toBeGreaterThan(0); });
+    controller.abort();
+    await expect(done).rejects.toThrow();
+    await vi.waitFor(() => {
+      try { process.kill(helperPid, 0); } catch (error) { if (error.code === 'ESRCH') return; throw error; }
+      throw new Error('Extractor helper is still alive');
+    });
+  } finally {
+    controller.abort();
+    if (helperPid) { try { process.kill(helperPid, 'SIGKILL'); } catch {} }
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it('shares one ticket refresh and keeps another range alive when its peer leaves', async () => {
+  const refresh = Promise.withResolvers();
+  const extract = vi.fn().mockResolvedValueOnce(metadata).mockImplementation(async (_id, signal) => {
+    await refresh.promise;
+    signal.throwIfAborted();
+    return { ...metadata, formats: [{ ...format, url: format.url + '&fresh=1' }] };
+  });
+  const fetchResource = vi.fn(async url => url.searchParams.has('fresh')
+    ? new Response('0123456789', { headers: { 'Content-Type': 'video/mp4', 'Content-Length': '10' } })
+    : new Response(null, { status: 403 }));
+  const server = createAixServer({ gatewayToken: token, publicOrigin, youtubeExtract: extract, fetch: fetchResource });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const result = await fetch(base + '/v1/youtube/videos/lookup', { method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'playback', videoId }) });
+    const url = base + new URL((await result.json()).url).pathname;
+    const first = new AbortController();
+    const canceled = fetch(url, { signal: first.signal }).catch(error => error.name);
+    const retained = fetch(url);
+    await vi.waitFor(() => expect(fetchResource).toHaveBeenCalledTimes(2));
+    first.abort();
+    expect(await canceled).toBe('AbortError');
+    refresh.resolve();
+    expect(await (await retained).text()).toBe('0123456789');
+    expect(extract).toHaveBeenCalledTimes(2);
+  } finally {
+    refresh.resolve();
     const closed = once(server, 'close');
     server.close();
     server.closeAllConnections();

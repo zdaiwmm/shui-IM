@@ -90,6 +90,37 @@ function streamHeaders(upstream, range) {
   return { ...headers, 'Content-Range': contentRange };
 }
 
+async function refreshMedia(ticket, previous, signal) {
+  signal.throwIfAborted();
+  if (ticket.media !== previous) return;
+  if (!ticket.refreshing) {
+    const shared = { controller: new AbortController(), waiters: 0 };
+    ticket.refreshing = shared;
+    shared.result = ticket.refresh(previous, shared.controller.signal).then(media => {
+      shared.controller.signal.throwIfAborted();
+      ticket.media = media;
+    }).finally(() => {
+      if (ticket.refreshing === shared) ticket.refreshing = undefined;
+    });
+  }
+  const shared = ticket.refreshing;
+  shared.waiters++;
+  let cancel;
+  try {
+    await new Promise((resolve, reject) => {
+      cancel = () => reject(signal.reason);
+      signal.addEventListener('abort', cancel, { once: true });
+      shared.result.then(resolve, reject);
+    });
+  } finally {
+    signal.removeEventListener('abort', cancel);
+    if (--shared.waiters === 0 && ticket.refreshing === shared) {
+      ticket.refreshing = undefined;
+      shared.controller.abort();
+    }
+  }
+}
+
 async function streamVideo(request, response, ticket, signal, fetchResource) {
   const range = parseRange(request.headers.range);
   const lifetime = AbortSignal.any([signal, AbortSignal.timeout(30 * 60_000)]);
@@ -109,7 +140,7 @@ async function streamVideo(request, response, ticket, signal, fetchResource) {
   let upstream = await open(media);
   if (ticket.refresh && [403, 410].includes(upstream.status)) {
     await upstream.body?.cancel();
-    if (ticket.media === media) ticket.media = await ticket.refresh(media, lifetime);
+    await refreshMedia(ticket, media, lifetime);
     upstream = await open(ticket.media);
   }
   try {
