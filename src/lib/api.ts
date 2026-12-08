@@ -431,6 +431,8 @@ type SocketHandlers = {
 };
 
 export class RoomSocket {
+  // Transport reconnects reuse this instance. Other pages and unlock sessions get a fresh key.
+  private readonly callPageKey = crypto.randomUUID();
   private socket: WebSocket | null = null;
   private connectionDeadline: ReturnType<typeof setTimeout> | null = null;
   private readonly callSignals = new CallSignalQueue(envelope => {
@@ -495,6 +497,7 @@ export class RoomSocket {
         roomId: this.roomId,
         accessToken: this.accessToken,
         deviceId: this.deviceId,
+        callPageKey: this.callPageKey,
         ...(this.capabilities ? { capabilities: this.capabilities } : {}),
         ...(this.callIdentity ? { callIdentity: this.callIdentity } : {}),
         afterSeq: this.afterSeq(),

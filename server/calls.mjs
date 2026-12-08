@@ -188,7 +188,7 @@ export function createCallService({ store, clientsByRoom, socketSessions, send, 
       // callId still follows the normal reconnect path below.
       const callerDetached = call ? (call.detachedUntil.get(call.callerId) ?? 0) > Date.now() : false;
       const calleeDetached = call?.acceptedBy ? (call.detachedUntil.get(call.acceptedBy) ?? 0) > Date.now() : false;
-      const participant = call && (call.callerId === session.deviceId || call.acceptedBy === session.deviceId);
+      const participant = call && (call.callerSocket === socket || call.calleeSocket === socket);
       const acceptedPeerReplacement = call?.acceptedBy === session.deviceId && envelope.createdAt >= call.createdAt;
       if (call && call.callId !== callId && participant && (callerDetached || calleeDetached || acceptedPeerReplacement)) {
         finish(call, 'CALL_DISCONNECTED');
@@ -272,19 +272,17 @@ export function createCallService({ store, clientsByRoom, socketSessions, send, 
       cleanup();
       const call = calls.get(session.roomId);
       if (!call || !memberActive(session.roomId, session.deviceId)) return;
-      if (call.callerId === session.deviceId) {
-        call.callerSocket = socket;
-        call.detachedUntil.delete(session.deviceId);
-      }
-      if (call.acceptedBy === session.deviceId) {
-        call.calleeSocket = socket;
-        call.detachedUntil.delete(session.deviceId);
-      }
-      if (call.invited.has(session.deviceId)) {
+      const caller = call.callerId === session.deviceId;
+      const previous = caller ? call.callerSocket : call.invited.get(session.deviceId);
+      if (!previous || (previous !== socket &&
+          (!session.callPageKey || socketSessions.get(previous)?.callPageKey !== session.callPageKey))) return;
+      if (caller) call.callerSocket = socket;
+      else {
         call.invited.set(session.deviceId, socket);
-        call.detachedUntil.delete(session.deviceId);
+        if (call.acceptedBy === session.deviceId) call.calleeSocket = socket;
       }
-      if (call.callerId === session.deviceId || call.invited.has(session.deviceId)) state(socket, call.callId, call.acceptedBy ? 'accepted' : 'ringing', undefined, call.acceptedBy);
+      call.detachedUntil.delete(session.deviceId);
+      state(socket, call.callId, call.acceptedBy ? 'accepted' : 'ringing', undefined, call.acceptedBy);
     },
     disconnect(socket, code, reason) {
       const session = socketSessions.get(socket);

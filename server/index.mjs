@@ -1787,6 +1787,7 @@ export async function startServer(options = {}) {
               JSON.stringify(device.capabilities ?? []) !== JSON.stringify([...new Set(offeredCapabilities)]);
             if (capabilitiesChanged) store.updateMemberCapabilities(message.roomId, device.deviceId, offeredCapabilities);
             session = { release: clientVersion(message.release), bytePages: message.syncProtocol === 'byte-pages-v1', roomId: message.roomId, deviceId: device.deviceId, role: device.role, view: 'away',
+              ...(isUuid(message.callPageKey) ? { callPageKey: message.callPageKey } : {}),
               ...(message.callIdentity ? { callIdentity: message.callIdentity } : {}) };
             if ((clientsByRoom.get(session.roomId)?.size ?? 0) >= maxConnectionsPerRoom) {
               socket.close(4429, 'Room connection limit exceeded');
@@ -1794,7 +1795,7 @@ export async function startServer(options = {}) {
             }
             registerSocket(session, socket);
             // Keep an in-flight call alive across a short WebSocket transport
-            // flap; the authenticated device identity is the rebind key.
+            // flap for the same authenticated device and page.
             const state = store.roomState(session.roomId);
             send(socket, { type: 'ready', state: publicState(state) });
             callService.rebind(socket, session);
