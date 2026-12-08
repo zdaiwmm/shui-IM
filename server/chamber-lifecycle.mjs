@@ -9,10 +9,8 @@ export function createChamberLifecycle(db,{getMember,roomState,chamberInvitation
     version INTEGER NOT NULL DEFAULT 1,generation INTEGER NOT NULL DEFAULT 1,closed INTEGER NOT NULL DEFAULT 0,receipt TEXT);
     CREATE TABLE IF NOT EXISTS chamber_reopen(room_id TEXT PRIMARY KEY REFERENCES rooms(room_id) ON DELETE CASCADE,
     request_id TEXT NOT NULL,version INTEGER NOT NULL,expires_at TEXT NOT NULL,offers TEXT NOT NULL,proposal TEXT,approvals TEXT NOT NULL DEFAULT '{}',result TEXT);`);
-  const state=roomId=> {
-    const row=db.prepare('SELECT * FROM chamber_lifecycle WHERE room_id=?').get(roomId);
-    return row?{version:row.version,generation:row.generation,closed:Boolean(row.closed),receipt:row.receipt?JSON.parse(row.receipt):null}:{version:1,generation:1,closed:false,receipt:null};
-  };
+  const decodeState=row=>row?.version!=null?{version:row.version,generation:row.generation,closed:Boolean(row.closed),receipt:row.receipt?JSON.parse(row.receipt):null}:{version:1,generation:1,closed:false,receipt:null};
+  const state=roomId=>decodeState(db.prepare('SELECT * FROM chamber_lifecycle WHERE room_id=?').get(roomId));
   const roots=roomId=>{const r=chamberInvitations.state(roomId);if(!r?.joinerBinding)throw new Error('ROOM_SEALED');return {creator:r.creatorBinding.identity,joiner:r.joinerBinding.identity};};
   const snapshot=row=>({requestId:row.request_id,version:row.version,expiresAt:row.expires_at,offers:JSON.parse(row.offers),proposal:row.proposal?JSON.parse(row.proposal):null,approvals:JSON.parse(row.approvals),result:row.result?JSON.parse(row.result):null});
   const row=roomId=>db.prepare('SELECT * FROM chamber_reopen WHERE room_id=?').get(roomId);
@@ -38,13 +36,21 @@ export function createChamberLifecycle(db,{getMember,roomState,chamberInvitation
     if(!r.result && Date.parse(r.expires_at)<=Date.now())throw new Error('PERSONAL_PROOF_EXPIRED');
     return r;
   };
+  const memberForToken=(roomId,token)=>{
+    if(!/^[A-Za-z0-9_-]{43}$/.test(token??''))throw new Error('UNAUTHORIZED');
+    const member=db.prepare(`SELECT m.device_id,m.status,l.version,l.generation,l.closed,l.receipt FROM members m
+      LEFT JOIN chamber_lifecycle l ON l.room_id=m.room_id WHERE m.room_id=? AND m.access_hash=?`).get(roomId,createHash('sha256').update(token).digest());
+    if(!member)throw new Error('UNAUTHORIZED');
+    return member;
+  };
   return {
     state,
     closed:roomId=>state(roomId).closed,
-    deviceForToken(roomId,token) {
-      if(!/^[A-Za-z0-9_-]{43}$/.test(token??''))throw new Error('UNAUTHORIZED');
-      const device=db.prepare('SELECT device_id FROM members WHERE room_id=? AND access_hash=?').get(roomId,createHash('sha256').update(token).digest());
-      if(!device)throw new Error('UNAUTHORIZED');return device.device_id;
+    deviceForToken(roomId,token) { return memberForToken(roomId,token).device_id; },
+    readForToken(roomId,token) {
+      const member=memberForToken(roomId,token);
+      if(member.status!=='active' && !(member.status==='revoked' && member.closed===1))throw new Error('UNAUTHORIZED');
+      return decodeState(member);
     },
     inspect(roomId,input) {
       const {proof,signature}=input??{};

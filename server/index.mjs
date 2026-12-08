@@ -690,7 +690,7 @@ export async function startServer(options = {}) {
           const token = bearerToken(request);
           const mailbox = ownDirectory[2] === 'own-admission' ? store.ownDeviceAdmission : store.ownSpaceDirectory;
           const result = request.method === 'GET' ? mailbox.read(ownDirectory[1],token)
-            : mailbox.save(ownDirectory[1],token,JSON.parse((await readBody(request,2200000)).toString('utf8')));
+            : await mailbox.save(ownDirectory[1],token,JSON.parse((await readBody(request,2200000)).toString('utf8')));
           json(request,response,200,result);
         } catch (error) {
           const code = publicErrorCode(error);
@@ -918,7 +918,7 @@ export async function startServer(options = {}) {
         const roomId=lifecycleMatch[1],token=bearerToken(request);
         if(!allowRequest(request,`chamber-lifecycle:${roomId}`,60)){json(request,response,429,{code:'RATE_LIMITED',error:'请稍后重试'});return;}
         let result;
-        if(request.method==='GET') {store.chamberLifecycle.deviceForToken(roomId,token);result=store.chamberLifecycle.state(roomId);}
+        if(request.method==='GET') result=store.chamberLifecycle.readForToken(roomId,token);
         else if(request.method==='POST') {
           const body=await readJson(request);
           if(body.action==='inspect')result=store.chamberLifecycle.inspect(roomId,body.input);
@@ -1042,12 +1042,11 @@ export async function startServer(options = {}) {
           json(request, response, 200, await store.chamberHistory.save(roomId, member.deviceId, body)); return;
         }
         if (request.method === 'GET') {
-          if (unitId) json(request, response, 200, store.chamberHistory.read(roomId, unitId));
-          else {
-            const state = store.chamberInvitations.state(roomId), owner = member.role === 'creator' ? state?.creatorBinding.identity : state?.joinerBinding?.identity;
-            if (!owner) throw new Error('UNAUTHORIZED');
-            json(request, response, 200, store.chamberHistory.list(roomId, owner.id, Number(url.searchParams.get('after') ?? 0)));
-          }
+          const state = store.chamberInvitations.state(roomId);
+          const owner = member.role === 'creator' ? state?.creatorBinding.identity : state?.joinerBinding?.identity;
+          if (!owner) throw new Error('UNAUTHORIZED');
+          json(request, response, 200, unitId ? store.chamberHistory.read(roomId, owner.id, unitId)
+            : store.chamberHistory.list(roomId, owner.id, Number(url.searchParams.get('after') ?? 0)));
           return;
         }
         throw new Error('INVALID_BACKUP');

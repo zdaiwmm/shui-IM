@@ -1,3 +1,5 @@
+import { canonicalStringify, verifyEnvelopeSignature } from './protocol.mjs';
+
 /** Bounded opaque mail between active devices of the same owner. */
 export function createOwnSpaceDirectory(db, { getMember, authenticatedDevice, admission = false }) {
   const table = admission ? 'own_device_admission' : 'own_space_directory';
@@ -32,7 +34,7 @@ export function createOwnSpaceDirectory(db, { getMember, authenticatedDevice, ad
       }
       return {incoming,outgoing};
     },
-    save(roomId, token, envelope) {
+    async save(roomId, token, envelope) {
       const own = active(roomId,token);
       if (!envelope || Object.keys(envelope).sort().join(',') !== 'ciphertext,iv,purpose,recipientId,revision,roomId,senderId,signature,v' ||
         envelope.v !== 1 || envelope.purpose !== purpose || envelope.roomId !== roomId || envelope.senderId !== own.deviceId ||
@@ -40,12 +42,21 @@ export function createOwnSpaceDirectory(db, { getMember, authenticatedDevice, ad
         !/^[A-Za-z0-9_-]{16}$/.test(envelope.iv) || typeof envelope.ciphertext !== 'string' || envelope.ciphertext.length > 2 * 1024 ** 2 || !/^[A-Za-z0-9_-]{22,}$/.test(envelope.ciphertext) ||
         !/^[A-Za-z0-9_-]{86}$/.test(envelope.signature)) throw new Error('INVALID_DIRECTORY');
       sameOwner(roomId,own,envelope.recipientId);
-      prune(roomId);
-      const previous = db.prepare(`SELECT revision,envelope FROM ${table} WHERE room_id=? AND sender_id=? AND recipient_id=?`).get(roomId,own.deviceId,envelope.recipientId);
-      const raw = JSON.stringify(envelope);
-      if (previous && (envelope.revision < previous.revision || envelope.revision === previous.revision && raw !== previous.envelope)) throw new Error('DIRECTORY_CONFLICT');
-      db.prepare(`INSERT INTO ${table} VALUES(?,?,?,?,?) ON CONFLICT(room_id,sender_id,recipient_id) DO UPDATE SET revision=excluded.revision,envelope=excluded.envelope`).run(roomId,own.deviceId,envelope.recipientId,envelope.revision,raw);
-      return {revision:envelope.revision};
+      const signingKey = canonicalStringify(own.signingKey);
+      if (!await verifyEnvelopeSignature(envelope, own.signingKey)) throw new Error('INVALID_DIRECTORY');
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const current = active(roomId,token);
+        if (current.deviceId !== own.deviceId || current.role !== own.role || canonicalStringify(current.signingKey) !== signingKey) throw new Error('UNAUTHORIZED');
+        sameOwner(roomId,current,envelope.recipientId);
+        prune(roomId);
+        const previous = db.prepare(`SELECT revision,envelope FROM ${table} WHERE room_id=? AND sender_id=? AND recipient_id=?`).get(roomId,own.deviceId,envelope.recipientId);
+        const raw = JSON.stringify(envelope);
+        if (previous && (envelope.revision < previous.revision || envelope.revision === previous.revision && raw !== previous.envelope)) throw new Error('DIRECTORY_CONFLICT');
+        db.prepare(`INSERT INTO ${table} VALUES(?,?,?,?,?) ON CONFLICT(room_id,sender_id,recipient_id) DO UPDATE SET revision=excluded.revision,envelope=excluded.envelope`).run(roomId,own.deviceId,envelope.recipientId,envelope.revision,raw);
+        db.exec('COMMIT');
+        return {revision:envelope.revision};
+      } catch (error) { db.exec('ROLLBACK'); throw error; }
     },
   };
 }
