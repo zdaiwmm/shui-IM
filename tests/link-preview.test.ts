@@ -30,6 +30,18 @@ describe('web links and encrypted preview contract',()=>{
     for(const value of ['https://example.com/?token=secret','https://example.com/#invite','https://example.com/invite/a','https://ai.shui.click/?c=abc','https://mijiu.cloud/a','http://127.0.0.1/a','http://foo.local/a','https://example.com/?api_key=a'])expect(firstPreviewUrl(value)).toBeNull();
     expect(firstPreviewUrl('https://example.com/?q=hello')).toBe('https://example.com/?q=hello');
   });
+  it('keeps legacy encrypted cards readable while blocking new dotted-host and AIX lookups', () => {
+    for (const address of ['https://example.com./news', 'https://aix.shui.click/', 'https://aix.shui.click/news']) {
+      expect(() => previewTarget(address)).toThrow('PREVIEW_TARGET');
+      expect(firstPreviewUrl(address)).toBeNull();
+      const message = { ...payload, text: address + ' ' + url, preview: { ...preview, url: address } };
+      expect(isMessagePayload(message)).toBe(true);
+      // Choosing a different URL now would make a new card unreadable on older devices.
+      expect(firstPreviewUrl(message.text)).toBeNull();
+    }
+    expect(firstPreviewUrl('https://not-aix.shui.click/news')).toBe('https://not-aix.shui.click/news');
+  });
+
   it('validates exact URL binding, strict keys, bounded text and version-gated payloads',()=>{
     expect(isMessagePayload(payload)).toBe(true);
     expect(isMessagePayload({...payload,v:1})).toBe(false);

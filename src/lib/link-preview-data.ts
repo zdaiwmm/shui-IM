@@ -1,6 +1,6 @@
 import { fromBase64Url } from './base64';
 import { matchesJpegFrame } from './x-article-data.mjs';
-import { firstPreviewUrl, previewableUrl, webUrl } from './web-links';
+import { firstSnapshotUrl, previewableUrl, webUrl } from './web-links';
 
 export const LINK_PREVIEW_CAPABILITY = 'link-preview-v1';
 export const X_POST_PREVIEW_CAPABILITY = 'x-post-preview-v1';
@@ -102,7 +102,7 @@ export function isLinkPreview(value: unknown, messageText?: string): value is Li
   const p = value as Record<string, unknown>;
   if (Object.keys(p).some(key => !['url','siteName','title','description','layout','image','xPost','youtube'].includes(key))
     || typeof p.url !== 'string' || webUrl(p.url) !== p.url
-    || (messageText !== undefined && firstPreviewUrl(messageText) !== p.url)
+    || (messageText !== undefined && firstSnapshotUrl(messageText) !== p.url)
     || !cleanText(p.siteName, 100) || !p.siteName.trim() || !cleanText(p.title, 300) || !p.title.trim()
     || !cleanText(p.description, 600) || typeof p.layout !== 'string' || !['large','compact','text'].includes(p.layout)) return false;
   if (p.youtube !== undefined) {

@@ -23,7 +23,7 @@ export function findWebLinks(text: string): WebLink[] {
   return result;
 }
 
-export function previewableUrl(value: string): string | null {
+function snapshotUrl(value: string): string | null {
   const normalized = webUrl(value);
   if (!normalized) return null;
   const url = new URL(normalized);
@@ -36,12 +36,27 @@ export function previewableUrl(value: string): string | null {
   return url.href;
 }
 
-export function firstPreviewUrl(text: string): string | null {
+// A v3 message binds its encrypted preview to the first eligible URL under
+// the original wire contract. Preserve that binding when fetch policy changes.
+export function firstSnapshotUrl(text: string): string | null {
   for (const link of findWebLinks(text)) {
-    const url = previewableUrl(link.url);
+    const url = snapshotUrl(link.url);
     if (url) return url;
   }
   return null;
+}
+
+export function previewableUrl(value: string): string | null {
+  const candidate = snapshotUrl(value);
+  if (!candidate) return null;
+  const url = new URL(candidate);
+  if (url.hostname.endsWith('.') || /(?:^|\.)aix\.shui\.click$/i.test(url.hostname)) return null;
+  return url.href;
+}
+
+export function firstPreviewUrl(text: string): string | null {
+  const candidate = firstSnapshotUrl(text);
+  return candidate && previewableUrl(candidate);
 }
 
 export function newTabLink(url: string): HTMLAnchorElement {
