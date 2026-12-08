@@ -105,3 +105,20 @@ it('migrates the old durable cleanup schema without dropping its pending work', 
     expect(current.roomState(f.room.roomId)).not.toBeNull();
   } finally { current.close(); await rm(f.dataDir, { recursive: true, force: true }); }
 });
+
+it('expires only old legacy unjoined rooms and retains both new room formats', async () => {
+  const f=await fixture();
+  const db=new DatabaseSync(path.join(f.dataDir,'quiet-room.sqlite'));
+  try {
+    db.prepare("UPDATE members SET capabilities='' WHERE room_id=?").run(f.room.roomId);
+    const current=f.store.createRoom(bundle(),token);
+    const archive=f.store.createRoom(bundle(),token,undefined,'A',['room-archive-v2']);
+    const bound=f.store.createRoom(bundle(),token);
+    db.prepare('INSERT INTO chamber_rooms(room_id,creator_binding) VALUES(?,?)').run(bound.roomId,'{}');
+    const now=Date.now(), past=new Date(now-61*60000).toISOString();
+    db.prepare('UPDATE rooms SET created_at=? WHERE room_id!=?').run(past,current.roomId);
+    expect(f.store.cleanupOrphanRooms(new Date(now-60*60000).toISOString())).toBe(1);
+    expect(db.prepare('SELECT room_id FROM rooms ORDER BY room_id').all().map(row=>row.room_id))
+      .toEqual([current.roomId,archive.roomId,bound.roomId].sort());
+  } finally {db.close();f.store.close();await rm(f.dataDir,{recursive:true,force:true});}
+});

@@ -301,7 +301,8 @@ export async function startServer(options = {}) {
   const socketSessions = new WeakMap();
   const rateLimits = createRequestLimiter();
   const incompleteBlobTtlMs = numericOption(options.incompleteBlobTtlMs ?? process.env.INCOMPLETE_BLOB_TTL_MS, 24 * 60 * 60 * 1000);
-  const orphanRoomTtlMs = numericOption(options.orphanRoomTtlMs ?? process.env.ORPHAN_ROOM_TTL_MS, 60 * 60 * 1000);
+  const unjoinedRoomTtlMs = 60 * 60 * 1000;
+  const orphanRoomTtlMs = Math.min(unjoinedRoomTtlMs, numericOption(options.orphanRoomTtlMs ?? process.env.ORPHAN_ROOM_TTL_MS, unjoinedRoomTtlMs));
   const maxConnectionsPerRoom = numericOption(options.maxConnectionsPerRoom ?? process.env.MAX_CONNECTIONS_PER_ROOM, 8);
   const maxConnectionsTotal = numericOption(options.maxConnectionsTotal ?? process.env.MAX_CONNECTIONS_TOTAL, 1000);
   const webSocketHeartbeatMs = numericOption(options.webSocketHeartbeatMs ?? process.env.WEBSOCKET_HEARTBEAT_MS, 30_000);
@@ -451,10 +452,11 @@ export async function startServer(options = {}) {
   const adminOrigin = options.adminOrigin ?? process.env.ADMIN_ORIGIN ?? 'https://admin.mijiu.cloud';
   const memes = createExpressionCatalog({ dataDir });
   const analyticsEnabled = options.adminRoomAnalytics ?? (process.env.ADMIN_ROOM_ANALYTICS === '1');
+  const roomAnalytics = analyticsEnabled ? createRoomAnalyticsReader(path.join(dataDir, 'quiet-room.sqlite')) : undefined;
   const admin = await createAdminConsole({ config: options.adminConfig, configFile: options.adminConfigFile ?? process.env.ADMIN_CONFIG_FILE,
     origin: adminOrigin, data: store.cloudBackups, expressions: memes, json, readJson, clientAddress,
     readModel: store.adminData, feedback: store.feedback,
-    roomAnalytics: analyticsEnabled ? createRoomAnalyticsReader(path.join(dataDir, 'quiet-room.sqlite')) : undefined,
+    roomAnalytics,
     diagnostics: async () => {
       let calls={configured:false,relayConfigured:false,valid:false};
       try {const value=callIceConfiguration(options);calls={configured:true,relayConfigured:value.relayConfigured,valid:true};}catch { /* Never expose config values or credentials. */ }
@@ -2054,15 +2056,6 @@ export async function startServer(options = {}) {
     void store.cleanupExpiredBlobs(cutoff).catch((error) => {
       console.error('Incomplete blob cleanup failed:', error instanceof Error ? error.message : 'unknown');
     });
-    const orphanCutoff = new Date(Date.now() - orphanRoomTtlMs).toISOString();
-    const unjoinedCutoff = new Date(Date.now() - 60 * 60 * 1000).toISOString();
-    try {
-      store.cleanupOrphanRooms(unjoinedCutoff);
-      store.cleanupOrphanRooms(orphanCutoff);
-      void store.cleanupDeletedRooms().catch(() => console.error('Deleted room file cleanup pending'));
-    } catch (error) {
-      console.error('Orphan room cleanup failed:', error instanceof Error ? error.message : 'unknown');
-    }
   }, Math.min(incompleteBlobTtlMs, 60 * 60 * 1000));
   cleanupTimer.unref?.();
   const orphanTimer = setInterval(() => {
@@ -2083,6 +2076,7 @@ export async function startServer(options = {}) {
       clearInterval(orphanTimer);
       clearInterval(webSocketHeartbeatTimer);
       callService.close();
+      await roomAnalytics?.close();
       for (const clients of clientsByRoom.values()) {
         for (const socket of clients) socket.close(1001, 'Server shutting down');
       }

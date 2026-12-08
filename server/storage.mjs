@@ -371,6 +371,9 @@ export async function createStore({
     if (!hasColumn(db, table, column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} INTEGER NOT NULL DEFAULT 0`);
   }
   db.exec('CREATE INDEX IF NOT EXISTS window_message_eviction ON messages(room_id, window_message, server_seq)');
+  // Build after the legacy members/receipts table rebuilds.
+  db.exec(`CREATE INDEX IF NOT EXISTS members_access_hash ON members(access_hash);
+    CREATE INDEX IF NOT EXISTS receipts_message ON receipts(room_id,message_seq);`);
   const jointRecovery = createJointRecovery(db, { roomState, getMember, messagesAfter });
   const chamberInvitations = createChamberInvitations(db);
   const personalDirectory = createPersonalDirectory(db, { getMember, chamberInvitations });
@@ -481,7 +484,10 @@ export async function createStore({
     expiredBlobs: db.prepare('SELECT room_id, blob_id FROM blobs WHERE completed = 0 AND updated_at < ?'),
     orphanRooms: db.prepare(`SELECT rooms.room_id FROM rooms
       WHERE rooms.sealed_at IS NULL AND rooms.created_at < ?
+      AND NOT EXISTS (SELECT 1 FROM chamber_rooms WHERE room_id = rooms.room_id)
       AND NOT EXISTS (SELECT 1 FROM recovery_backups WHERE room_id = rooms.room_id)
+      AND NOT EXISTS (SELECT 1 FROM members m, json_each(COALESCE(NULLIF(m.capabilities,''),'[]')) c
+        WHERE m.room_id=rooms.room_id AND c.value='room-archive-v2')
       AND (SELECT COUNT(*) FROM members WHERE members.room_id = rooms.room_id) = 1`),
     deleteBlob: db.prepare('DELETE FROM blobs WHERE room_id = ? AND blob_id = ?'),
     upsertPushSubscription: db.prepare(`INSERT INTO push_subscriptions(
@@ -1707,14 +1713,14 @@ export async function createStore({
   }
 
   function cleanupOrphanRooms(cutoffIso) {
-    const rooms = statements.orphanRooms.all(cutoffIso);
     let removed = 0;
     db.exec('BEGIN IMMEDIATE');
     try {
+      const rooms = statements.orphanRooms.all(cutoffIso);
+      const remove = db.prepare('DELETE FROM rooms WHERE room_id=?');
       for (const room of rooms) {
-        if (chamberInvitations.exists(room.room_id) || roomState(room.room_id).members.some(member=>member.capabilities?.includes('room-archive-v2'))) continue;
         cloudBackups.enqueueRoomCleanup(room.room_id);
-        removed += db.prepare('DELETE FROM rooms WHERE room_id = ? AND sealed_at IS NULL AND NOT EXISTS (SELECT 1 FROM recovery_backups WHERE room_id = rooms.room_id)').run(room.room_id).changes;
+        removed += remove.run(room.room_id).changes;
       }
       db.exec('COMMIT');
       return removed;

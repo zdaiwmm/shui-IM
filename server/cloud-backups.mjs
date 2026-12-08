@@ -39,6 +39,8 @@ export function createCloudBackups(db, { authenticatedDevice }) {
       chat_count INTEGER NOT NULL DEFAULT 0,
       gallery_count INTEGER NOT NULL DEFAULT 0
     );
+    CREATE INDEX IF NOT EXISTS history_archives_backup ON history_archives(backup_id);
+    CREATE INDEX IF NOT EXISTS history_archives_room ON history_archives(room_id);
     CREATE TABLE IF NOT EXISTS history_archive_parts (
       archive_id TEXT NOT NULL REFERENCES history_archives(archive_id) ON DELETE CASCADE,
       part_id TEXT NOT NULL,

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it } from 'vitest';
+import { createRoomAnalyticsReader } from '../server/admin-room-analytics-reader.mjs';
 import { createRoomAnalytics } from '../server/admin-room-analytics.mjs';
 import { createStore } from '../server/storage.mjs';
 
@@ -47,7 +48,7 @@ async function fixture() {
     connection.prepare("UPDATE members SET status='revoked',revoked_at=? WHERE room_id=?").run(at, room);
     connection.prepare('INSERT INTO chamber_lifecycle(room_id,closed) VALUES(?,1)').run(room);
   };
-  return { connection, report, device, addDevice, addRoom, send, evict, closeRoom };
+  return { database:path.join(dir,'quiet-room.sqlite'), connection, report, device, addDevice, addRoom, send, evict, closeRoom };
 }
 
 const now = new Date('2026-11-23T04:00:00.000Z');
@@ -206,4 +207,19 @@ describe('room operations projections', () => {
     expect(f.report(30, now).features).toEqual({ attachments: 1, multiDeviceSeats: 1, pushSeats: 1, backupSeats: 1 });
     expect(f.report(7, now).features).toEqual({ attachments: 0, multiDeviceSeats: 1, pushSeats: 1, backupSeats: 1 });
   });
+});
+
+it('deduplicates active reads and settles running, queued and subsequent reads on close', async () => {
+  const {database}=await fixture();
+  const reader=createRoomAnalyticsReader(database);
+  const first=reader(7);
+  expect(reader(7)).toBe(first);
+  await expect(first).resolves.toBeDefined();
+  const active=reader(7), queued=reader(30);
+  const outcomes=Promise.allSettled([active,queued]);
+  await Promise.resolve();
+  await reader.close();
+  expect((await outcomes).map(outcome=>outcome.status)).toEqual(['rejected','rejected']);
+  await expect(reader(7)).rejects.toThrow('ADMIN_ANALYTICS_UNAVAILABLE');
+  await reader.close();
 });
