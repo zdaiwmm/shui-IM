@@ -715,10 +715,11 @@ export async function startServer(options = {}) {
           const directoryStore = catalog ? store.browserCatalogs : store.spaceDirectories;
           let result;
           if (request.method === 'PATCH') {
-            if (!catalog) throw new Error('UNAUTHORIZED');
+            directoryStore.requireWriteCapability(directory[1], token);
             const body = JSON.parse((await readBody(request, 4300000)).toString('utf8'));
             result = directoryStore.updateExisting(directory[1], token, body);
           } else if (request.method === 'PUT') {
+            if (!store.hasActiveDeviceToken(token)) throw new Error('UNAUTHORIZED');
             const body = JSON.parse((await readBody(request, catalog ? 4300000 : 2200000)).toString('utf8'));
             requireActiveDevice(request, body.roomId);
             result = directoryStore.save(directory[1], token, body);
@@ -905,7 +906,7 @@ export async function startServer(options = {}) {
       const personalDevicesMatch = pathname.match(new RegExp(`^/api/rooms/(${ID_PATTERN})/personal-devices(?:/(${ID_PATTERN}))?$`));
       if (personalDevicesMatch) {
         const [, roomId, requestId] = personalDevicesMatch;
-        if (!allowRequest(request, `personal-devices:${roomId}`, 60)) { json(request, response, 429, { error: '请稍后重试', code: 'RATE_LIMITED' }); return; }
+        if (!allowRequest(request, 'personal-devices', 60)) { json(request, response, 429, { error: '请稍后重试', code: 'RATE_LIMITED' }); return; }
         if (request.method === 'GET' && requestId) json(request, response, 200, store.personalDevices.status(roomId, requestId, bearerToken(request)));
         else if (request.method === 'GET') {
           const member = requireActiveDevice(request, roomId);
@@ -1060,7 +1061,7 @@ export async function startServer(options = {}) {
       const chamberInviteMatch = pathname.match(new RegExp(`^/api/rooms/(${ID_PATTERN})/chamber-invitation$`));
       if (chamberInviteMatch) {
         const roomId = chamberInviteMatch[1], token = bearerToken(request);
-        if (!allowRequest(request, `chamber-invite:${roomId}`, 90)) { json(request, response, 429, { error: '请稍后重试', code: 'RATE_LIMITED' }); return; }
+        if (!allowRequest(request, 'chamber-invite', 90)) { json(request, response, 429, { error: '请稍后重试', code: 'RATE_LIMITED' }); return; }
         const device = store.authenticatedDevice(roomId, token);
         if (request.method === 'GET' && device?.role === 'creator') {
           json(request, response, 200, store.chamberInvitations.state(roomId, true)); return;
@@ -1091,7 +1092,7 @@ export async function startServer(options = {}) {
           json(request, response, 401, { error: 'UNAUTHORIZED' });
           return;
         }
-        if (!allowRequest(request, `join:${roomId}`, 30)) {
+        if (!allowRequest(request, 'join', 30)) {
           response.setHeader('Retry-After', '60');
           json(request, response, 429, { error: '请求过于频繁', code: 'RATE_LIMITED' });
           return;
@@ -1184,7 +1185,7 @@ export async function startServer(options = {}) {
 
       const claimDeviceLinkMatch = pathname.match(new RegExp(`^/api/device-links/(${ID_PATTERN})/claim$`));
       if (request.method === 'POST' && claimDeviceLinkMatch) {
-        if (!allowRequest(request, `claim-device-link:${claimDeviceLinkMatch[1]}`, 20)) {
+        if (!allowRequest(request, 'claim-device-link', 20)) {
           response.setHeader('Retry-After', '60');
           json(request, response, 429, { error: '请求过于频繁', code: 'RATE_LIMITED' });
           return;
@@ -1415,7 +1416,7 @@ export async function startServer(options = {}) {
       const unreadMatch = pathname.match(new RegExp(`^/api/rooms/(${ID_PATTERN})/unread/(${ID_PATTERN})$`));
       if (unreadMatch && (request.method === 'GET' || request.method === 'POST')) {
         const [, roomId, deviceId] = unreadMatch;
-        if (!allowRequest(request, `unread:${request.method}:${roomId}:${deviceId}`, 240)) {
+        if (!allowRequest(request, `unread:${request.method}`, 240)) {
           response.setHeader('Retry-After', '60');
           json(request, response, 429, { error: '请求过于频繁', code: 'RATE_LIMITED' });
           return;
@@ -1723,6 +1724,8 @@ export async function startServer(options = {}) {
     }
   });
 
+  const connectionsBySource = new Map();
+  const maxConnectionsPerSource = numericOption(options.maxConnectionsPerSource, 32);
   const webSocketServer = new WebSocketServer({ noServer: true, maxPayload: MAX_JSON_BYTES });
   httpServer.on('upgrade', (request, socket, head) => {
     let url;
@@ -1741,11 +1744,21 @@ export async function startServer(options = {}) {
         return false;
       }
     })();
-    if (request.headers.host === new URL(adminOrigin).host || url.pathname !== '/ws' || !originAllowed || webSocketServer.clients.size >= maxConnectionsTotal) {
+    const source = clientAddress(request);
+    if (request.headers.host === new URL(adminOrigin).host || url.pathname !== '/ws' || !originAllowed ||
+        webSocketServer.clients.size >= maxConnectionsTotal || (connectionsBySource.get(source) ?? 0) >= maxConnectionsPerSource) {
       socket.destroy();
       return;
     }
-    webSocketServer.handleUpgrade(request, socket, head, (ws) => webSocketServer.emit('connection', ws, request));
+    webSocketServer.handleUpgrade(request, socket, head, ws => {
+      connectionsBySource.set(source, (connectionsBySource.get(source) ?? 0) + 1);
+      ws.once('close', () => {
+        const remaining = connectionsBySource.get(source) - 1;
+        if (remaining > 0) connectionsBySource.set(source, remaining);
+        else connectionsBySource.delete(source);
+      });
+      webSocketServer.emit('connection', ws, request);
+    });
   });
 
   webSocketServer.on('connection', (socket) => {

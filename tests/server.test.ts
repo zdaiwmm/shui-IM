@@ -79,6 +79,35 @@ async function request(url: string, options: RequestInit = {}) {
 }
 
 describe('HTTP and WebSocket integration', () => {
+  it('releases the source connection slot when the transport closes', async () => {
+    const dataDir = await mkdtemp(path.join(tmpdir(), 'quiet-room-source-cap-'));
+    const server = await startServer({ port: 0, host: '127.0.0.1', dataDir, quiet: true, maxConnectionsPerSource: 1 });
+    cleanup.push(async () => { await server.close(); await rm(dataDir, { recursive: true, force: true }); });
+    const url = 'ws://127.0.0.1:' + server.port + '/ws';
+    const first = await FrameClient.connect(url);
+    try { await expect(FrameClient.connect(url)).rejects.toThrow(); }
+    finally {
+      const closed = new Promise<void>(resolve => first.socket.once('close', resolve));
+      first.socket.close();
+      await closed;
+    }
+    const next = await FrameClient.connect(url);
+    next.socket.close();
+  });
+
+  it('validates directory write credentials before parsing the body', async () => {
+    const dataDir = await mkdtemp(path.join(tmpdir(), 'quiet-room-directory-auth-'));
+    const server = await startServer({ port: 0, host: '127.0.0.1', dataDir, quiet: true });
+    cleanup.push(async () => { await server.close(); await rm(dataDir, { recursive: true, force: true }); });
+    for (const method of ['PUT', 'PATCH']) {
+      const result = await fetch('http://127.0.0.1:' + server.port + '/api/browser-access-catalogs/' + 'a'.repeat(22), {
+        method, body: 'unparsed fixture',
+      });
+      expect(result.status).toBe(401);
+      expect((await result.json()).code).toBe('UNAUTHORIZED');
+    }
+  });
+
   it('stops an overloaded legacy sender with an upgrade while modern senders may reconnect', async () => {
     const dataDir = await mkdtemp(path.join(tmpdir(), 'quiet-room-legacy-ingress-'));
     const server = await startServer({ port: 0, host: '127.0.0.1', dataDir, quiet: true });

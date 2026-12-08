@@ -1759,6 +1759,14 @@ export async function createStore({
     cleanupDeletedRooms,
     authenticate,
     authenticateInvite,
+    hasActiveDeviceToken(token) {
+      if (!validToken(token)) return false;
+      const members = db.prepare("SELECT room_id,device_id FROM members WHERE access_hash=? AND status='active'");
+      for (const row of members.iterate(hashToken(token))) {
+        if (!deviceRecoveryPending(row.room_id, row.device_id)) return true;
+      }
+      return false;
+    },
     authenticatedDevice,
     authorizeBlobTransfer: (roomId, blobId, deviceId) => { assertDeviceActive(roomId, deviceId); return blobStatus(roomId, blobId); },
     deviceRecoveryPending,
