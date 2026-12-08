@@ -1,9 +1,10 @@
+import { reportInterruptedBackups } from './backup-partials.mjs';
 import { MAX_BACKUP_DATABASE_BYTES } from './backup-limits.mjs';
-import { assertBackupCapacity, checkBackupCapacity } from '../scripts/backup-capacity.mjs';
+import { checkBackupCapacitySync, checkBackupCapacity } from '../scripts/backup-capacity.mjs';
 import { withBackupLock } from './backup-lock.mjs';
 import { pruneDailyBackups } from './backup-retention.mjs';
 import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream, statfsSync } from 'node:fs';
+import { createReadStream } from 'node:fs';
 import {
   cp,
   link,
@@ -76,12 +77,14 @@ function validateBackupLocation(dataDir, backupRoot) {
   return { data, destination };
 }
 
-export async function createConsistentBackup({ dataDir, backupRoot, now = new Date(), retentionDays }) {
+export async function createConsistentBackup({ dataDir, backupRoot, now = new Date(), retentionDays, capacityPolicy = 'strict' }) {
   const { destination } = validateBackupLocation(dataDir, backupRoot);
   await mkdir(destination, { recursive: true, mode: 0o700 });
   validateBackupLocation(await realpath(dataDir), await realpath(destination));
   return withBackupLock(destination, async () => {
-    const result = await createBackupLocked({ dataDir, backupRoot, now });
+    await reportInterruptedBackups(destination);
+    await checkBackupCapacity(destination, { policy: capacityPolicy });
+    const result = await createBackupLocked({ dataDir, backupRoot, now, capacityPolicy });
     if (retentionDays !== undefined) await pruneDailyBackups(destination, retentionDays, verifyBackup);
     return result;
   });
@@ -91,10 +94,10 @@ export async function createConsistentBackup({ dataDir, backupRoot, now = new Da
 // source, verifies and publishes the complete snapshot before acknowledging it.
 export async function exportConsistentBackup({ dataDir, backupRoot, exportFile, maxDatabaseBytes = MAX_BACKUP_DATABASE_BYTES }) {
   await mkdir(backupRoot, { recursive: true, mode: 0o700 });
-  return createBackupLocked({ dataDir, backupRoot, now: new Date(), exportFile, maxDatabaseBytes });
+  return createBackupLocked({ dataDir, backupRoot, now: new Date(), exportFile, maxDatabaseBytes, capacityPolicy: 'reserve' });
 }
 
-async function createBackupLocked({ dataDir, backupRoot, now, exportFile, maxDatabaseBytes }) {
+async function createBackupLocked({ dataDir, backupRoot, now, exportFile, maxDatabaseBytes, capacityPolicy }) {
   const { data, destination } = validateBackupLocation(await realpath(dataDir), await realpath(backupRoot));
   const sourceDatabase = path.join(data, DATABASE_NAME);
   if (!(await pathExists(sourceDatabase))) throw new Error('找不到生产数据库');
@@ -112,17 +115,18 @@ async function createBackupLocked({ dataDir, backupRoot, now, exportFile, maxDat
     const backupDatabase = path.join(stagingDir, DATABASE_NAME);
     const source = new DatabaseSync(sourceDatabase, { readOnly: true, timeout: 10_000 });
     try {
-      if (exportFile) {
-        const bytes = Number(source.prepare('PRAGMA page_count').get().page_count) * Number(source.prepare('PRAGMA page_size').get().page_size);
-        if (!Number.isSafeInteger(maxDatabaseBytes) || maxDatabaseBytes < 1 || maxDatabaseBytes > MAX_BACKUP_DATABASE_BYTES || bytes > maxDatabaseBytes) throw new Error('BACKUP_DATABASE_LIMIT');
-        await checkBackupCapacity(destination, {policy:'reserve',pendingBytes:bytes});
-      }
       const pageSize = Number(source.prepare('PRAGMA page_size').get().page_size);
-      await sqliteBackup(source, backupDatabase, { rate: 256, ...(exportFile ? {progress: ({totalPages}) => {
-        if (totalPages * pageSize > maxDatabaseBytes) throw new Error('BACKUP_DATABASE_LIMIT');
-        assertBackupCapacity(statfsSync(destination), {policy:'reserve'});
+      const databaseBytes = Number(source.prepare('PRAGMA page_count').get().page_count) * pageSize;
+      if (exportFile && (!Number.isSafeInteger(maxDatabaseBytes) || maxDatabaseBytes < 1 ||
+          maxDatabaseBytes > MAX_BACKUP_DATABASE_BYTES || databaseBytes > maxDatabaseBytes)) {
+        throw new Error('BACKUP_DATABASE_LIMIT');
+      }
+      await checkBackupCapacity(destination, { policy: capacityPolicy, pendingBytes: databaseBytes });
+      await sqliteBackup(source, backupDatabase, { rate: 256, progress: ({ totalPages, remainingPages }) => {
+        if (exportFile && totalPages * pageSize > maxDatabaseBytes) throw new Error('BACKUP_DATABASE_LIMIT');
+        checkBackupCapacitySync(destination, { policy: capacityPolicy, pendingBytes: remainingPages * pageSize });
         return 256;
-      }} : {}) });
+      } });
       if (exportFile && (await stat(backupDatabase)).size > maxDatabaseBytes) throw new Error('BACKUP_DATABASE_LIMIT');
     } finally {
       source.close();
@@ -178,7 +182,10 @@ async function createBackupLocked({ dataDir, backupRoot, now, exportFile, maxDat
             catch (error) { if (!['EXDEV', 'ENOENT', 'EMLINK', 'ENOTSUP'].includes(error?.code)) throw error; }
           }
         }
-        if (!reused) await cp(sourceChunk, destinationChunk, { errorOnExist: true, force: false });
+        if (!reused) {
+          await checkBackupCapacity(destination, { policy: capacityPolicy, pendingBytes: info.size });
+          await cp(sourceChunk, destinationChunk, { errorOnExist: true, force: false });
+        }
         copiedChunks.push({
           index,
           bytes: info.size,
@@ -218,6 +225,7 @@ async function createBackupLocked({ dataDir, backupRoot, now, exportFile, maxDat
       return { createdAt: manifest.createdAt, exported: true };
     }
     const verification = await verifyBackup(stagingDir);
+    await checkBackupCapacity(destination, { policy: capacityPolicy });
     await rename(stagingDir, finalDir);
     return { ...verification, backupDir: finalDir };
   } catch (error) {

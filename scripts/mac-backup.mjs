@@ -1,3 +1,4 @@
+import { reportInterruptedBackups } from '../server/backup-partials.mjs';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { receiveBackup } from '../server/backup-transfer.mjs';
@@ -23,6 +24,7 @@ try {
       const age = Date.now() - Date.parse(previous?.createdAt ?? '');
       if (Number.isFinite(age) && age >= 0 && age < 12 * 60 * 60 * 1000) return;
     }
+    await reportInterruptedBackups(root);
     child = spawn('ssh', ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=15',
       '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3', '-i', config.serverKey,
       `${config.serverUser}@${config.serverHost}`, 'sudo -n /usr/local/sbin/quiet-room-mac-backup'], { stdio: ['pipe', 'pipe', 'pipe'] });
@@ -38,8 +40,10 @@ try {
       const temporary = `${marker}.${process.pid}.tmp`;
       await writeFile(temporary, JSON.stringify({ createdAt: result.createdAt, verifiedAt: new Date().toISOString() }) + '\n', { mode: 0o600 });
       await rename(temporary, marker);
+      const retentionStarted = performance.now();
       await pruneDailyBackups(root, 3, verifyBackup);
-      process.stdout.write(`${JSON.stringify({ event: 'mac_backup_verified', ...result })}\n`);
+      process.stdout.write(`${JSON.stringify({ event: 'mac_backup_verified', ...result,
+        retentionMs: Math.round(performance.now() - retentionStarted) })}\n`);
     } finally { clearTimeout(timer); if (child.exitCode === null) child.kill('SIGTERM'); }
   });
 } catch { process.stderr.write('MAC_BACKUP_FAILED\n'); process.exitCode = 1; }

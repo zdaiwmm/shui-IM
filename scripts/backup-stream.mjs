@@ -12,7 +12,7 @@ try {
   await mkdir(root, { recursive: true });
   await withBackupLock(root, async () => {
     const previous = await readBackupState(root);
-    await writeBackupState(root, { lastVerifiedAt: previous?.lastVerifiedAt, snapshotCreatedAt: previous?.snapshotCreatedAt,
+    await writeBackupState(root, { lastVerifiedAt: previous?.lastVerifiedAt, snapshotCreatedAt: previous?.snapshotCreatedAt, destination: previous?.destination,
       lastAttemptAt: new Date().toISOString(), lastAttemptSucceeded: false });
     const ownedTemporary = path.join(root, '.quiet-room-mac-export');
     await rm(ownedTemporary, { recursive: true, force: true });
@@ -25,7 +25,7 @@ try {
       // The caller requires SSH exit success in addition to its own verification.
     } catch (error) {
       const previous = await readBackupState(root);
-      await writeBackupState(root, { lastVerifiedAt: previous?.lastVerifiedAt, snapshotCreatedAt: previous?.snapshotCreatedAt,
+      await writeBackupState(root, { lastVerifiedAt: previous?.lastVerifiedAt, snapshotCreatedAt: previous?.snapshotCreatedAt, destination: previous?.destination,
         lastAttemptAt: new Date().toISOString(), lastAttemptSucceeded: false });
       throw error;
     } finally { await rm(temporary, { recursive: true, force: true }); }
