@@ -88,6 +88,7 @@ function saveReceipt(receipt) {
 }
 const preflight = `set -eu
 command -v openssl >/dev/null
+python3 -c 'import sys; print("TICKET_PYTHON=%d.%d.%d" % sys.version_info[:3]); sys.exit(sys.version_info[:2] < (3, 6))'
 test -w /dev/shm
 sudo -n /usr/local/sbin/quiet-room-capacity preflight
 sudo -n /usr/local/sbin/quiet-room-deploy --describe
@@ -143,9 +144,16 @@ export async function cloudPublish(sha, { doctor = false, run = command, invokeC
   requireAncestor(api(`compare/${sha}...main`), sha);
   // Doctor tests the actual cloud/CLI/helper path early, even if application CI
   // is not ready. Deploy retains the existing exact-CI-before-command ordering.
-  const earlyState = doctor ? parsePreflight(await invokeCommand(preflight, 'preflight', receipt, run)) : undefined;
+  async function inspectHost() {
+    const output = await invokeCommand(preflight, 'preflight', receipt, run);
+    const version = output.match(/^TICKET_PYTHON=(\d+\.\d+\.\d+)$/m);
+    if (!version) throw new Error('Missing ticket transport Python version');
+    receipt.ticketPython = version[1];
+    return parsePreflight(output);
+  }
+  const earlyState = doctor ? await inspectHost() : undefined;
   const ci = verifySuccessfulCI(run, sha, { details: true });
-  const previousSha = earlyState ?? parsePreflight(await invokeCommand(preflight, 'preflight', receipt, run));
+  const previousSha = earlyState ?? await inspectHost();
   receipt.previousSha = previousSha;
   if (doctor && previousSha !== sha) {
     requireAncestor(api(`compare/${previousSha}...${sha}`), previousSha);
