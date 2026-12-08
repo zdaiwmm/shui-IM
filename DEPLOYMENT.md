@@ -680,8 +680,14 @@ Before enabling the message window, install the reviewed helper from the exact r
 ### Protected cloud image transport
 
 The manual `publish.yml` workflow uses the existing production environment and OIDC role.
-It runs the existing full CI image validator on its ephemeral runner, then sends a short-lived
-artifact ticket to the fixed SAS instance as `admin`. A bounded ZIP range reader streams the
+After full CI image validation, an invocation on the fixed SAS instance generates a one-use RSA
+recipient as `admin`. The runner seals the short-lived artifact ticket and verified manifest with
+OpenSSL CMS (AES-256 and RSA-OAEP/SHA-256). Only the public certificate and sealed envelope travel
+through the command service. The target claims and unlinks its private key before decrypting.
+On Linux the key resides in a per-user 0700 directory in `/dev/shm`, expires after five minutes,
+and an interrupted preparation's expired key file is removed on the next preparation. A release
+requires Python 3 and OpenSSL with CMS support on the target. Failure to prepare or decrypt the
+recipient stops the workflow before the helper can start. A bounded ZIP range reader streams the
 image directly into the installed helper; it writes no ZIP or gzip staging copy on the host.
 Docker image storage/import overhead and cold backups still require capacity. Existing disk
 preflight, retention and the disabled builder-prune policy remain unchanged.
