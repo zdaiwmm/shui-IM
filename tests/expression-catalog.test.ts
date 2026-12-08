@@ -157,6 +157,15 @@ describe('managed expression catalog', () => {
     expect(f.service.preview(entry.id, 0).bytes).toEqual(gif);
     expect((await f.service.search('owner', search('stickers'))).packs[0].title).toBe('Imported pack');
   });
+  it('shares the acquisition budget with manual imports and releases it after invalid input', async () => {
+    const f = await fixture();
+    const input = { kind: 'stickers', title: 'Fixture', tags: '', files: [{ name: 'pack.wastickers', data: 'AAAA' }] };
+    const first = f.service.create(input);
+    const failed = expect(first).rejects.toThrow('MEME_INVALID_QUERY');
+    await expect(f.service.create(input)).rejects.toThrow('MEME_BUSY');
+    await failed;
+    expect(f.service.resourceUsage()).toMatchObject({ used: 0, waiting: 0 });
+  });
   it('accepts sticker packages whose originals exceed the single-image upload limit', async () => {
     const f = await fixture();
     const large = Buffer.alloc(5 * 1024 * 1024, 0);

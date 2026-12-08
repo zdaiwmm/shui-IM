@@ -4,6 +4,8 @@ import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {afterEach,describe,it,expect,vi} from 'vitest';
 import {createStore} from '../server/storage.mjs';
+import {startServer} from '../server/index.mjs';
+import {sealChamberHistoryRecord} from '../src/lib/chamber-history-record';
 import {personalHash} from '../server/personal-protocol.mjs';
 import {generateIdentity,createJoinProof,bundleFingerprint} from '../src/lib/crypto';
 import {randomBase64Url,toBase64Url} from '../src/lib/base64';
@@ -38,6 +40,28 @@ async function fixture(){
   return {store,dataDir,room,creator,joiner,a,b,aToken,bToken,entries,signed,closeInput,offer};
 }
 describe('signed close and two-original-root reopen',()=>{
+  it('serves full history to its owner and the scoped key envelope to the cooperating peer',async()=>{
+    const f=await fixture();
+    const server=await startServer({dataDir:f.dataDir,port:0,quiet:true});
+    try {
+      const roomId=f.room.roomId, deviceId=f.creator.publicBundle.deviceId, ownerId=f.a.identity.id;
+      const payload={v:1 as const,kind:'messages' as const,roomId,ownerId,messages:[],attachments:[],afterSeq:0,upperSeq:0,previous:null};
+      const record=await sealChamberHistoryRecord(payload,randomBase64Url(32),1,f.b.identity,f.creator,f.a);
+      await f.store.chamberHistory.save(roomId,deviceId,record);
+      const scope={v:1,purpose:'chamber-joint-history-scope-v1',roomId,ownerId,peerId:f.b.identity.id,generation:1,scope:'chat',
+        target:f.creator.publicBundle,heads:[{deviceId,id:record.id,digest:personalHash(record),revision:1,afterSeq:0,upperSeq:0}],
+        units:[{deviceId,id:record.id,revision:1,envelopeHash:personalHash(record.keyEnvelope)}]};
+      const signed=await f.signed('creator','restore-history',deviceId,1,scope);
+      const request=f.store.chamberHistoryRecovery.create(roomId,deviceId,{scope,...signed});
+      const get=(endpoint:string,token:string)=>fetch(`http://127.0.0.1:${server.port}/api/rooms/${roomId}/${endpoint}`,{headers:{Authorization:'Bearer '+token}});
+      const endpoint='chamber-history/'+record.id;
+      expect(await (await get(endpoint,f.aToken)).json()).toEqual(record);
+      expect((await get(endpoint,f.bToken)).status).toBe(404);
+      const scoped=await get('chamber-history-recovery/'+request.requestId,f.bToken);
+      expect(scoped.status).toBe(200);
+      expect(await scoped.json()).toEqual([{id:record.id,envelope:record.keyEnvelope,peer:true}]);
+    } finally {await server.close();f.store.close();}
+  });
   it('rejects retired migration offers and persisted cutovers without changing existing rooms or tokens',async()=>{
     const f=await fixture(),db=new DatabaseSync(path.join(f.dataDir,'quiet-room.sqlite'));
     try {
@@ -80,6 +104,7 @@ describe('signed close and two-original-root reopen',()=>{
     const f=await fixture();try{
       const state=f.store.chamberLifecycle.close(f.room.roomId,f.creator.publicBundle.deviceId,f.closeInput);
       expect(state).toMatchObject({closed:true,version:2,generation:1});expect(verifyChamberClosure(state,f.entries.creator)).toBe(true);
+      expect(f.store.chamberLifecycle.readForToken(f.room.roomId,f.aToken)).toEqual(state);
       expect(f.store.authenticatedDevice(f.room.roomId,f.aToken)).toBeNull();expect(f.store.authenticatedDevice(f.room.roomId,f.bToken)).toBeNull();
       expect(f.store.roomState(f.room.roomId)).not.toBeNull();expect(f.store.chamberLifecycle.close(f.room.roomId,f.creator.publicBundle.deviceId,f.closeInput)).toEqual(state);
       expect(verifyChamberClosure({...state,version:3},f.entries.creator)).toBe(false);
@@ -103,6 +128,8 @@ describe('signed close and two-original-root reopen',()=>{
       const changed={...proposal,requestId:crypto.randomUUID()},badApproval=await f.signed('joiner','restore-room',b.identity.publicBundle.deviceId,2,changed);
       expect(()=>f.store.chamberLifecycle.approve(f.room.roomId,b.token,badApproval)).toThrow('INVALID_BACKUP');
       snapshot=f.store.chamberLifecycle.approve(f.room.roomId,b.token,await f.signed('joiner','restore-room',b.identity.publicBundle.deviceId,2,proposal));
+      expect(()=>f.store.chamberLifecycle.readForToken(f.room.roomId,f.aToken)).toThrow('UNAUTHORIZED');
+      expect(f.store.chamberLifecycle.readForToken(f.room.roomId,a.token)).toMatchObject({closed:false,generation:2});
       expect(snapshot.result).toMatchObject({version:3,generation:2});await verifyChamberReopen(pending,snapshot);
       expect(f.store.authenticatedDevice(f.room.roomId,a.token)?.deviceId).toBe(a.identity.publicBundle.deviceId);expect(f.store.authenticatedDevice(f.room.roomId,f.aToken)).toBeNull();
       const payload={v:1 as const,kind:'text' as const,text:'New generation',sentAt:new Date().toISOString()};

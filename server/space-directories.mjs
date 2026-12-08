@@ -43,6 +43,9 @@ export function createSpaceDirectories(db, { authenticatedDevice }, browserCatal
   return {
     // Existing catalog writes need its independent write capability, not the
     // continued availability of the device that first created the directory.
+    requireWriteCapability(id, capability) {
+      if (!browserCatalog || !matches(capability, db.prepare(`SELECT write_hash FROM ${table} WHERE id=?`).get(id)?.write_hash)) fail('UNAUTHORIZED');
+    },
     updateExisting(id, capability, value) {
       const current = row(id);
       if (!browserCatalog || !current || !matches(capability, current.write_hash) ||

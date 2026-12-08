@@ -3200,5 +3200,6 @@
   "上一个视频": "Vidéo précédente",
   "下一个视频": "Vidéo suivante",
   "暂时无法读取全文": "Publication complète temporairement indisponible",
-  "暂时无法进入全屏": "Plein écran temporairement indisponible"
+  "暂时无法进入全屏": "Plein écran temporairement indisponible",
+  "本机数据已由新版密室更新。请刷新页面，或使用最新版应用重新打开。": "Une version plus récente de Chamber a mis à jour les données de cet appareil. Rechargez la page ou ouvrez-la avec la dernière version de l’application."
 }

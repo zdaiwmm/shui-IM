@@ -11,6 +11,7 @@ export function createBrowserAccess({ db, getMember, assertDeviceActive, roomSta
     mailbox TEXT NOT NULL, request_id TEXT NOT NULL, token_hash BLOB NOT NULL,
     request TEXT NOT NULL, reply TEXT, expires_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
     PRIMARY KEY(mailbox,request_id));
+    CREATE INDEX IF NOT EXISTS browser_mail_expiry ON browser_access_mail(status,expires_at);
     CREATE TABLE IF NOT EXISTS space_access_requests (
     room_id TEXT NOT NULL REFERENCES rooms(room_id) ON DELETE CASCADE, request_id TEXT NOT NULL,
     source_id TEXT NOT NULL, target_id TEXT NOT NULL, token_hash BLOB NOT NULL, proof TEXT NOT NULL, proof_hash TEXT NOT NULL,
@@ -26,14 +27,32 @@ export function createBrowserAccess({ db, getMember, assertDeviceActive, roomSta
       SELECT 1 FROM space_access_requests r WHERE r.room_id=members.room_id AND r.target_id=members.device_id AND r.status IN ('expired','rejected','canceled','revoked'))`).run(now());
     db.prepare("UPDATE space_access_requests SET proof='' WHERE status<>'pending' AND proof<>''").run();
   }
-  function mail(mailbox, token, requestId, action, body) {
-    if (!secret(mailbox) || !secret(token) || (requestId && !uuid(requestId))) fail();
-    sweep();
+  function authenticateMailbox(mailbox, token) {
+    if (!secret(mailbox) || !secret(token)) fail();
     // The shared PRF capability authenticates a mailbox, never a room. Mailbox
     // contents carry no room identity until an endpoint explicitly encrypts a reply.
     const existing = db.prepare('SELECT token_hash FROM browser_access_mail WHERE mailbox=? LIMIT 1').get(mailbox);
     if (existing && !authentic(existing.token_hash, token)) fail('UNAUTHORIZED');
-    if (action === 'list') return { requests: db.prepare("SELECT request,expires_at FROM browser_access_mail WHERE mailbox=? AND status='pending' ORDER BY expires_at LIMIT 8").all(mailbox).map(r => ({ ...JSON.parse(r.request), expiresAt: r.expires_at })), serverTime: now() };
+  }
+  function listMailbox(mailbox) {
+    return { requests: db.prepare("SELECT request,expires_at FROM browser_access_mail WHERE mailbox=? AND status='pending' ORDER BY expires_at LIMIT 8").all(mailbox).map(r => ({ ...JSON.parse(r.request), expiresAt: r.expires_at })), serverTime: now() };
+  }
+  function poll(mailboxes) {
+    sweep();
+    const results = [];
+    for (const mailbox of mailboxes) {
+      try {
+        authenticateMailbox(mailbox.id, mailbox.token);
+        results.push({ id: mailbox.id, ...listMailbox(mailbox.id) });
+      } catch { /* Unknown capabilities do not disclose another mailbox. */ }
+    }
+    return results;
+  }
+  function mail(mailbox, token, requestId, action, body) {
+    if (requestId && !uuid(requestId)) fail();
+    authenticateMailbox(mailbox, token);
+    sweep();
+    if (action === 'list') return listMailbox(mailbox);
     let row = db.prepare('SELECT * FROM browser_access_mail WHERE mailbox=? AND request_id=?').get(mailbox, requestId);
     if (action === 'create') {
       if (!body || Object.keys(body).some(k => !['requestId','browserId','browserKey'].includes(k)) || body.requestId !== requestId || !uuid(body.browserId) || !publicAccessKey(body.browserKey)) fail();
@@ -127,5 +146,5 @@ export function createBrowserAccess({ db, getMember, assertDeviceActive, roomSta
     const count = db.prepare("SELECT COUNT(*) AS n FROM members WHERE room_id=? AND role=? AND status IN ('active','pending')").get(roomId, source.role).n;
     return { full: count >= 3, count };
   }
-  return {mail,create,status,list,dismiss,assertCommit,complete,sweep,capacity};
+  return {mail,poll,create,status,list,dismiss,assertCommit,complete,sweep,capacity};
 }

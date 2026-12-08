@@ -1,3 +1,5 @@
+12 月审计整改覆盖回滚、备份、家庭站双层网关、发布票据、通话原页恢复及存储权限。源码验证、现场回执与产品待决事项见[整改与验收记录](../requirements/2026-12-08-audit-remediation/README.md)。
+
 聊天顶部短反馈与可操作提醒由 src/lib/notice-rail.ts 和 src/notice-rail.css 统一呈现，暗色消息渐变沿视口向两端延伸。[确认与流程](../requirements/2026-11-10-chat-notice-rail/README.md)
 
 聊天首条未读使用已解锁设备的未读位置查询及本机可读投影。未读边界、分页及交互样例见[需求记录](../requirements/2026-11-03-chat-entry-first-unread/README.md)。

@@ -82,6 +82,16 @@ describe('CI documentation scope', () => {
     }
   });
 
+  it('requires full application verification for a CI workflow-only change', () => {
+    const repo = repository();
+    repo.write('.github/workflows/ci.yml','name: Synthetic checks\n');
+    const head=repo.commit();
+    const scope=determineScope({eventName:'pull_request',event:{pull_request:{base:{ref:'main',sha:repo.before},head:{sha:head}}},
+      runGit:repo.git});
+    expect(scope.mode).toBe('full');
+    expect(repo.scope(head).mode).toBe('full');
+  });
+
   it('keeps new requirement READMEs lightweight while checking their changed paths and preserving contract/code coverage', () => {
     const file = 'docs/requirements/2026-10-15-publish-fix/README.md';
     const repo = repository();

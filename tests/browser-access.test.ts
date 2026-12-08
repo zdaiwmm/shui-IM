@@ -121,6 +121,10 @@ describe('browser access two-party authorization',()=>{
     const first=f.store.browserAccess.mail(id,token,request.requestId,'create',request);
     expect(first.status).toBe('pending');expect(f.store.browserAccess.mail(id,token,null,'list').requests).toHaveLength(1);
     expect(()=>f.store.browserAccess.mail(id,'x'.repeat(43),request.requestId,'status')).toThrow('UNAUTHORIZED');
+    const results = f.store.browserAccess.poll([{ id, token: 'x'.repeat(43) }, { id, token }]);
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({ id, requests: [{ requestId: request.requestId }] });
+
     f.store.browserAccess.mail(id,token,request.requestId,'approve',{sealed:{iv:'i'.repeat(16),ciphertext:'c'.repeat(64)}});
     expect(f.store.getMember(f.roomId,f.target.publicBundle.deviceId)).toBeNull();
     expect(f.store.browserAccess.mail(id,token,request.requestId,'status').status).toBe('approved');

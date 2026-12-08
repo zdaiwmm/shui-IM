@@ -121,65 +121,90 @@ function bearerToken(request) {
   return value.slice(7);
 }
 
+const publicErrors = new Map([
+  ['CALL_CONFIG_INVALID', [503, '通话网络配置暂不可用']],
+  ['BODY_TOO_LARGE', [413, '上传内容过大']],
+  ['INVALID_JSON', [400, '请求格式不正确']],
+  ['ROOM_NOT_FOUND', [404, '会话不存在']],
+  ['ROOM_SEALED', [409, '会话已经绑定两台设备']],
+  ['INVALID_BLOB', [404, '图片数据不存在或尚未完成']],
+  ['CHUNK_CONFLICT', [409, '图片分块与已上传内容冲突']],
+  ['BLOB_CONFLICT', [409, '图片续传参数与原上传不一致']],
+  ['BLOB_INCOMPLETE', [409, '图片分块尚未完整上传']],
+  ['BLOB_SIZE_MISMATCH', [409, '图片分块总大小不正确']],
+  ['BLOB_QUOTA', [413, '附件超过单文件限制']],
+  ['STORAGE_QUOTA', [507, '会话存储配额已用尽']],
+  ['TOO_MANY_UPLOADS', [429, '未完成的图片上传过多，请先续传或等待清理']],
+  ['INVALID_RECEIPT', [400, '送达回执与消息不匹配']],
+  ['RECEIPT_CONFLICT', [409, '送达回执与已记录内容冲突']],
+  ['INVALID_MESSAGE', [400, '消息格式不正确']],
+  ['MESSAGE_CONFLICT', [409, '消息标识与已记录消息冲突']],
+  ['MESSAGE_WINDOW_UPGRADE_REQUIRED', [409, '请先让所有设备打开最新版，再继续同步']],
+  ['MESSAGE_RETRY_EXPIRED', [410, '这条消息的在线确认记录已过期，请核对本机历史后处理，系统不会自动重发为新消息']],
+  ['MLS_UPDATE_REQUIRED', [409, '正在更新消息密钥']],
+  ['MESSAGE_QUOTA', [507, '会话消息存储配额已用尽']],
+  ['MLS_WELCOME_CONFLICT', [409, 'MLS 会话欢迎消息与已保存内容冲突']],
+  ['PROTOCOL_MISMATCH', [409, '加入设备不支持该会话的加密协议']],
+  ['INVALID_DEVICE_TOKEN', [400, '设备访问凭证格式不正确']],
+  ['INVALID_UNREAD_OBSERVER', [400, '未读计数请求格式不正确']],
+  ['INVALID_DEVICE_LINK', [400, '设备链接无效或已经过期']],
+  ['DEVICE_LINK_CLAIMED', [409, '设备链接已经被另一台设备使用']],
+  ['DEVICE_LIMIT', [409, '每位参与者最多使用三台设备']],
+  ['MLS_EVENT_CONFLICT', [409, 'MLS 设备变更与已记录内容冲突']],
+  ['MLS_EVENT_STALE', [409, 'MLS 设备状态已更新，请刷新后重试']],
+  ['MLS_EPOCH_STALE', [409, '加密设备状态已更新，消息正在使用新密钥重新加密']],
+  ['INVALID_MLS_EVENT', [400, 'MLS 设备变更与待处理设备不匹配']],
+  ['LAST_ROLE_DEVICE', [409, '不能移除该参与者的最后一台设备']],
+  ['INVALID_RECOVERY_REQUEST', [400, '恢复请求无效，或原设备已被替换']],
+  ['UNAUTHORIZED', [401, '设备凭证无效或已停用']],
+  ['INVITATION_ENDED', [410, '邀请已结束，请让邀请方重新发起邀请']],
+  ['INVITATION_CODE_EXPIRED', [410, '验证码已超时，请重新获取验证码']],
+  ['INVITATION_CLAIMED', [409, '该密室已被其他人进入，请联系邀请方']],
+  ['ROOM_CREATE_CONFLICT', [409, '本次密室创建凭据不一致，请保留本机身份后重试']],
+  ['INVITATION_CODE_INVALID', [400, '验证码不正确，请核对本次请求编号后重试']],
+  ['BACKUP_QUOTA', [413, '备份容量不足，已保留先前的有效备份']],
+  ['TRANSFER_LIMIT', [429, '同时进行的附件任务过多，请稍后重试']],
+  ['BACKUP_NOT_FOUND', [404, '部分备份内容缺失，请保留已验证的记录']],
+  ['INVALID_BACKUP', [400, '备份格式或身份范围不正确']],
+  ['BACKUP_CONFLICT', [409, '备份版本发生冲突，请重新验证后重试']],
+  ['PERSONAL_IDENTITY_NOT_FOUND', [404, '未找到此身份的空间，请核对助记词及备份状态']],
+  ['PERSONAL_PROOF_EXPIRED', [410, '身份验证已使用或过期，请重新验证']],
+  ['INVALID_PERSONAL_DEVICE', [400, '新设备的身份或授权范围不正确']],
+  ['PEER_NOT_READY', [409, '请让另一位参与者先解锁已有设备']],
+  ['PERSONAL_IDENTITY_REQUIRED', [409, '请在新设备使用自己的助记词找回身份，再申请对方批准']],
+  ['ROOM_CLOSED', [410, '密室已关闭。双方分别验证自己的助记词后，可共同恢复']],
+  ['RECOVERY_ALREADY_PENDING', [409, '该设备已有恢复请求，请完成或等待过期后重试']],
+  ['RECOVERY_REQUIRES_UPGRADE', [409, '请先让其它已授权设备打开最新版，再重试恢复']],
+  ['RECOVERY_EXPIRED', [410, '恢复请求已过期，请重新输入恢复码获取备份']],
+  ['ACCESS_CONFLICT', [409, '接入请求已变更']],
+  ['ACCESS_EXPIRED', [410, '接入请求已过期']],
+  ['ACCESS_QUOTA', [429, '接入请求过多']],
+  ['INVALID_BROWSER_ACCESS', [400, '浏览器接入请求不可用']],
+  ['INVALID_DIRECTORY', [400, '目录格式不正确']],
+  ['DIRECTORY_CONFLICT', [409, '目录版本冲突']],
+  ['INVALID_BACKUP_REPLACEMENT', [400, '备份接替请求无效']],
+  ['BACKUP_ARCHIVE_CONFLICT', [409, '归档版本冲突']],
+  ['BACKUP_ARCHIVE_MISSING', [409, '部分归档缺失']],
+  ['BACKUP_DISABLED', [409, '备份已停用']],
+  ['BACKUP_PREFERENCE_CONFLICT', [409, '备份设置已变更']],
+  ['BACKUP_UNAVAILABLE', [404, '备份不可用']],
+  ['INVALID_REPAIR_LINK', [400, '修复链接无效或已过期']],
+  ['REPAIR_LINK_CLAIMED', [409, '修复链接已经被使用']],
+  ['REPAIR_SOURCE_UNAVAILABLE', [409, '待修复设备不可用']],
+  ['ARCHIVE_WRITER_AUTHORIZATION_REQUIRED', [403, '归档写入未获授权']],
+  ['MEMBER_NOT_FOUND', [404, '设备不存在']],
+  ['SYNC_RECORD_TOO_LARGE', [413, '同步记录过大']],
+  ['ROOM_CLEANUP_CONFLICT', [409, '空间清理状态已变化']],
+]);
+
+function publicErrorCode(error) {
+  if (error instanceof SyntaxError) return 'INVALID_JSON';
+  return error instanceof Error && publicErrors.has(error.message) ? error.message : 'INTERNAL_ERROR';
+}
+
 function normalizeError(error) {
-  const code = error instanceof Error ? error.message : 'INTERNAL_ERROR';
-  const known = new Map([
-    ['CALL_CONFIG_INVALID', [503, '通话网络配置暂不可用']],
-    ['BODY_TOO_LARGE', [413, '上传内容过大']],
-    ['INVALID_JSON', [400, '请求格式不正确']],
-    ['ROOM_NOT_FOUND', [404, '会话不存在']],
-    ['ROOM_SEALED', [409, '会话已经绑定两台设备']],
-    ['INVALID_BLOB', [404, '图片数据不存在或尚未完成']],
-    ['CHUNK_CONFLICT', [409, '图片分块与已上传内容冲突']],
-    ['BLOB_CONFLICT', [409, '图片续传参数与原上传不一致']],
-    ['BLOB_INCOMPLETE', [409, '图片分块尚未完整上传']],
-    ['BLOB_SIZE_MISMATCH', [409, '图片分块总大小不正确']],
-    ['BLOB_QUOTA', [413, '附件超过单文件限制']],
-    ['STORAGE_QUOTA', [507, '会话存储配额已用尽']],
-    ['TOO_MANY_UPLOADS', [429, '未完成的图片上传过多，请先续传或等待清理']],
-    ['INVALID_RECEIPT', [400, '送达回执与消息不匹配']],
-    ['RECEIPT_CONFLICT', [409, '送达回执与已记录内容冲突']],
-    ['INVALID_MESSAGE', [400, '消息格式不正确']],
-    ['MESSAGE_CONFLICT', [409, '消息标识与已记录消息冲突']],
-    ['MESSAGE_WINDOW_UPGRADE_REQUIRED', [409, '请先让所有设备打开最新版，再继续同步']],
-    ['MESSAGE_RETRY_EXPIRED', [410, '这条消息的在线确认记录已过期，请核对本机历史后处理，系统不会自动重发为新消息']],
-    ['MLS_UPDATE_REQUIRED', [409, '正在更新消息密钥']],
-    ['MESSAGE_QUOTA', [507, '会话消息存储配额已用尽']],
-    ['MLS_WELCOME_CONFLICT', [409, 'MLS 会话欢迎消息与已保存内容冲突']],
-    ['PROTOCOL_MISMATCH', [409, '加入设备不支持该会话的加密协议']],
-    ['INVALID_DEVICE_TOKEN', [400, '设备访问凭证格式不正确']],
-    ['INVALID_UNREAD_OBSERVER', [400, '未读计数请求格式不正确']],
-    ['INVALID_DEVICE_LINK', [400, '设备链接无效或已经过期']],
-    ['DEVICE_LINK_CLAIMED', [409, '设备链接已经被另一台设备使用']],
-    ['DEVICE_LIMIT', [409, '每位参与者最多使用三台设备']],
-    ['MLS_EVENT_CONFLICT', [409, 'MLS 设备变更与已记录内容冲突']],
-    ['MLS_EVENT_STALE', [409, 'MLS 设备状态已更新，请刷新后重试']],
-    ['MLS_EPOCH_STALE', [409, '加密设备状态已更新，消息正在使用新密钥重新加密']],
-    ['INVALID_MLS_EVENT', [400, 'MLS 设备变更与待处理设备不匹配']],
-    ['LAST_ROLE_DEVICE', [409, '不能移除该参与者的最后一台设备']],
-    ['INVALID_RECOVERY_REQUEST', [400, '恢复请求无效，或原设备已被替换']],
-    ['UNAUTHORIZED', [401, '设备凭证无效或已停用']],
-    ['INVITATION_ENDED', [410, '邀请已结束，请让邀请方重新发起邀请']],
-    ['INVITATION_CODE_EXPIRED', [410, '验证码已超时，请重新获取验证码']],
-    ['INVITATION_CLAIMED', [409, '该密室已被其他人进入，请联系邀请方']],
-    ['ROOM_CREATE_CONFLICT', [409, '本次密室创建凭据不一致，请保留本机身份后重试']],
-    ['INVITATION_CODE_INVALID', [400, '验证码不正确，请核对本次请求编号后重试']],
-    ['BACKUP_QUOTA', [413, '备份容量不足，已保留先前的有效备份']],
-    ['TRANSFER_LIMIT', [429, '同时进行的附件任务过多，请稍后重试']],
-    ['BACKUP_NOT_FOUND', [404, '部分备份内容缺失，请保留已验证的记录']],
-    ['INVALID_BACKUP', [400, '备份格式或身份范围不正确']],
-    ['BACKUP_CONFLICT', [409, '备份版本发生冲突，请重新验证后重试']],
-    ['PERSONAL_IDENTITY_NOT_FOUND', [404, '未找到此身份的空间，请核对助记词及备份状态']],
-    ['PERSONAL_PROOF_EXPIRED', [410, '身份验证已使用或过期，请重新验证']],
-    ['INVALID_PERSONAL_DEVICE', [400, '新设备的身份或授权范围不正确']],
-    ['PEER_NOT_READY', [409, '请让另一位参与者先解锁已有设备']],
-    ['PERSONAL_IDENTITY_REQUIRED', [409, '请在新设备使用自己的助记词找回身份，再申请对方批准']],
-    ['ROOM_CLOSED', [410, '密室已关闭。双方分别验证自己的助记词后，可共同恢复']],
-    ['RECOVERY_ALREADY_PENDING', [409, '该设备已有恢复请求，请完成或等待过期后重试']],
-    ['RECOVERY_REQUIRES_UPGRADE', [409, '请先让其它已授权设备打开最新版，再重试恢复']],
-    ['RECOVERY_EXPIRED', [410, '恢复请求已过期，请重新输入恢复码获取备份']],
-  ]);
-  const [status, message] = known.get(code) ?? [500, '服务器暂时无法处理请求'];
+  const code = publicErrorCode(error);
+  const [status, message] = publicErrors.get(code) ?? [500, '服务器暂时无法处理请求'];
   return [status, message, code];
 }
 
@@ -276,7 +301,8 @@ export async function startServer(options = {}) {
   const socketSessions = new WeakMap();
   const rateLimits = createRequestLimiter();
   const incompleteBlobTtlMs = numericOption(options.incompleteBlobTtlMs ?? process.env.INCOMPLETE_BLOB_TTL_MS, 24 * 60 * 60 * 1000);
-  const orphanRoomTtlMs = numericOption(options.orphanRoomTtlMs ?? process.env.ORPHAN_ROOM_TTL_MS, 60 * 60 * 1000);
+  const unjoinedRoomTtlMs = 60 * 60 * 1000;
+  const orphanRoomTtlMs = Math.min(unjoinedRoomTtlMs, numericOption(options.orphanRoomTtlMs ?? process.env.ORPHAN_ROOM_TTL_MS, unjoinedRoomTtlMs));
   const maxConnectionsPerRoom = numericOption(options.maxConnectionsPerRoom ?? process.env.MAX_CONNECTIONS_PER_ROOM, 8);
   const maxConnectionsTotal = numericOption(options.maxConnectionsTotal ?? process.env.MAX_CONNECTIONS_TOTAL, 1000);
   const webSocketHeartbeatMs = numericOption(options.webSocketHeartbeatMs ?? process.env.WEBSOCKET_HEARTBEAT_MS, 30_000);
@@ -426,10 +452,11 @@ export async function startServer(options = {}) {
   const adminOrigin = options.adminOrigin ?? process.env.ADMIN_ORIGIN ?? 'https://admin.mijiu.cloud';
   const memes = createExpressionCatalog({ dataDir });
   const analyticsEnabled = options.adminRoomAnalytics ?? (process.env.ADMIN_ROOM_ANALYTICS === '1');
+  const roomAnalytics = analyticsEnabled ? createRoomAnalyticsReader(path.join(dataDir, 'quiet-room.sqlite')) : undefined;
   const admin = await createAdminConsole({ config: options.adminConfig, configFile: options.adminConfigFile ?? process.env.ADMIN_CONFIG_FILE,
     origin: adminOrigin, data: store.cloudBackups, expressions: memes, json, readJson, clientAddress,
     readModel: store.adminData, feedback: store.feedback,
-    roomAnalytics: analyticsEnabled ? createRoomAnalyticsReader(path.join(dataDir, 'quiet-room.sqlite')) : undefined,
+    roomAnalytics,
     diagnostics: async () => {
       let calls={configured:false,relayConfigured:false,valid:false};
       try {const value=callIceConfiguration(options);calls={configured:true,relayConfigured:value.relayConfigured,valid:true};}catch { /* Never expose config values or credentials. */ }
@@ -608,12 +635,7 @@ export async function startServer(options = {}) {
         if (!allowRequest(request,'browser-access-poll',30)) { json(request,response,429,{error:'请稍后重试'}); return; }
         const body=JSON.parse((await readBody(request,40000)).toString('utf8'));
         if(!Array.isArray(body.mailboxes)||body.mailboxes.length>256) throw new Error('INVALID_BROWSER_ACCESS');
-        const results=[];
-        for(const m of body.mailboxes) {
-          try { results.push({id:m.id,...store.browserAccess.mail(m.id,m.token,null,'list')}); }
-          catch { /* A revoked or unknown capability cannot disclose another inbox. */ }
-        }
-        json(request,response,200,{results});return;
+        json(request,response,200,{results:store.browserAccess.poll(body.mailboxes)});return;
       }
       const accessMail = pathname.match(/^\/api\/browser-access\/([A-Za-z0-9_-]{43})(?:\/([a-f0-9-]{36}))?$/i);
       if (accessMail && ['GET','POST','DELETE','PUT'].includes(request.method)) {
@@ -624,7 +646,7 @@ export async function startServer(options = {}) {
           const action = request.method === 'GET' ? (id ? 'status' : 'list') : request.method === 'POST' ? 'create' : request.method === 'PUT' ? 'approve' : 'cancel';
           if (!id && action !== 'list') throw new Error('INVALID_BROWSER_ACCESS');
           json(request,response,200,store.browserAccess.mail(mailbox,bearerToken(request),id,action,body));
-        } catch(error) { const code=error instanceof Error?error.message:''; json(request,response,code==='UNAUTHORIZED'?401:code==='ACCESS_EXPIRED'?410:400,{error:'浏览器接入请求不可用',code}); }
+        } catch(error) { const code=publicErrorCode(error); json(request,response,code==='UNAUTHORIZED'?401:code==='ACCESS_EXPIRED'?410:400,{error:'浏览器接入请求不可用',code}); }
         return;
       }
       const spaceCapacity = pathname.match(new RegExp(`^/api/rooms/(${ID_PATTERN})/browser-access-capacity$`));
@@ -634,8 +656,8 @@ export async function startServer(options = {}) {
           const body = JSON.parse((await readBody(request, 20000)).toString('utf8'));
           json(request, response, 200, await store.browserAccess.capacity(spaceCapacity[1], body));
         } catch (error) {
-          const code = error instanceof Error ? error.message : '';
-          json(request, response, code === 'UNAUTHORIZED' ? 401 : 400, { error: '无法确认此空间的设备数量', code: code || 'INVALID_BROWSER_ACCESS' });
+          const code = publicErrorCode(error);
+          json(request, response, code === 'UNAUTHORIZED' ? 401 : 400, { error: '无法确认此空间的设备数量', code });
         }
         return;
       }
@@ -657,7 +679,7 @@ export async function startServer(options = {}) {
             result=store.browserAccess.dismiss(roomId,id,peer?.deviceId,bearerToken(request));
           } else throw new Error('INVALID_BROWSER_ACCESS');
           json(request,response,200,result);
-        } catch(error) { const code=error instanceof Error?error.message:''; json(request,response,code==='UNAUTHORIZED'?401:code==='ACCESS_EXPIRED'?410:409,{error:code==='DEVICE_LIMIT'?'此空间已达到三台设备上限':code==='PEER_NOT_READY'?'请等待对方完成空间建立':'空间授权请求未完成',code}); }
+        } catch(error) { const code=publicErrorCode(error); json(request,response,code==='UNAUTHORIZED'?401:code==='ACCESS_EXPIRED'?410:409,{error:code==='DEVICE_LIMIT'?'此空间已达到三台设备上限':code==='PEER_NOT_READY'?'请等待对方完成空间建立':'空间授权请求未完成',code}); }
         return;
       }
 
@@ -670,10 +692,10 @@ export async function startServer(options = {}) {
           const token = bearerToken(request);
           const mailbox = ownDirectory[2] === 'own-admission' ? store.ownDeviceAdmission : store.ownSpaceDirectory;
           const result = request.method === 'GET' ? mailbox.read(ownDirectory[1],token)
-            : mailbox.save(ownDirectory[1],token,JSON.parse((await readBody(request,2200000)).toString('utf8')));
+            : await mailbox.save(ownDirectory[1],token,JSON.parse((await readBody(request,2200000)).toString('utf8')));
           json(request,response,200,result);
         } catch (error) {
-          const code = error instanceof Error ? error.message : '';
+          const code = publicErrorCode(error);
           json(request,response,code === 'UNAUTHORIZED' ? 401 : code === 'DIRECTORY_CONFLICT' ? 409 : 400,{error:'本人密室目录暂不可用',code});
         }
         return;
@@ -690,17 +712,18 @@ export async function startServer(options = {}) {
           const directoryStore = catalog ? store.browserCatalogs : store.spaceDirectories;
           let result;
           if (request.method === 'PATCH') {
-            if (!catalog) throw new Error('UNAUTHORIZED');
+            directoryStore.requireWriteCapability(directory[1], token);
             const body = JSON.parse((await readBody(request, 4300000)).toString('utf8'));
             result = directoryStore.updateExisting(directory[1], token, body);
           } else if (request.method === 'PUT') {
+            if (!store.hasActiveDeviceToken(token)) throw new Error('UNAUTHORIZED');
             const body = JSON.parse((await readBody(request, catalog ? 4300000 : 2200000)).toString('utf8'));
             requireActiveDevice(request, body.roomId);
             result = directoryStore.save(directory[1], token, body);
           } else result = directoryStore.fetch(directory[1], token);
           json(request, response, 200, result);
         } catch (error) {
-          const code = error instanceof Error ? error.message : '';
+          const code = publicErrorCode(error);
           const status = code === 'BACKUP_UNAVAILABLE' ? 404 : code === 'UNAUTHORIZED' ? 401 : code === 'BACKUP_CONFLICT' ? 409 : code === 'BACKUP_QUOTA' ? 413 : 400;
           json(request, response, status, { error: '空间目录暂不可用', code });
         }
@@ -717,7 +740,7 @@ export async function startServer(options = {}) {
           const change = request.method === 'PUT' ? await readJson(request) : undefined;
           json(request, response, 200, store.cloudBackups.preference(backupPreference[1], bearerToken(request), change));
         } catch (error) {
-          const code = error instanceof Error ? error.message : '';
+          const code = publicErrorCode(error);
           if (!/^(INVALID_BACKUP|BACKUP_|UNAUTHORIZED)/.test(code) && !(error instanceof SyntaxError)) throw error;
           json(request, response, code === 'UNAUTHORIZED' ? 401 : code.includes('CONFLICT') ? 409 : 400, { code, error: '设置未保存，请重试' });
         }
@@ -748,7 +771,7 @@ export async function startServer(options = {}) {
             : store.cloudBackups.getPart(archiveRead[1], archiveRead[2], token);
           json(request, response, 200, result);
         } catch (error) {
-          const code = error instanceof Error ? error.message : '';
+          const code = publicErrorCode(error);
           if (/^(INVALID_BACKUP|BACKUP_|UNAUTHORIZED)/.test(code) || error instanceof SyntaxError) {
             const status = code === 'BACKUP_UNAVAILABLE' || code === 'UNAUTHORIZED' ? 401 : code.includes('CONFLICT') ? 409 : code === 'BACKUP_QUOTA' ? 413 : 400;
             json(request, response, status, { error: status === 401 ? '备份不存在、已停用或凭据不正确' : '备份保存失败，请重试', code });
@@ -815,7 +838,7 @@ export async function startServer(options = {}) {
           await store.cleanupDeletedRooms().catch(() => console.error('Deleted room file cleanup pending'));
           json(request, response, 200, result);
         } catch (cause) {
-          const code = cause instanceof Error ? cause.message : '';
+          const code = publicErrorCode(cause);
           json(request, response, code === 'UNAUTHORIZED' ? 401 : ['ROOM_SEALED', 'BACKUP_CONFLICT'].includes(code) ? 409 : 400,
             { error: code === 'ROOM_SEALED' ? '对方已经加入，这个空间不能再销毁' : '空间未能删除，请刷新后重试', code });
         }
@@ -880,7 +903,7 @@ export async function startServer(options = {}) {
       const personalDevicesMatch = pathname.match(new RegExp(`^/api/rooms/(${ID_PATTERN})/personal-devices(?:/(${ID_PATTERN}))?$`));
       if (personalDevicesMatch) {
         const [, roomId, requestId] = personalDevicesMatch;
-        if (!allowRequest(request, `personal-devices:${roomId}`, 60)) { json(request, response, 429, { error: '请稍后重试', code: 'RATE_LIMITED' }); return; }
+        if (!allowRequest(request, 'personal-devices', 60)) { json(request, response, 429, { error: '请稍后重试', code: 'RATE_LIMITED' }); return; }
         if (request.method === 'GET' && requestId) json(request, response, 200, store.personalDevices.status(roomId, requestId, bearerToken(request)));
         else if (request.method === 'GET') {
           const member = requireActiveDevice(request, roomId);
@@ -895,9 +918,9 @@ export async function startServer(options = {}) {
       const lifecycleMatch = pathname.match(new RegExp(`^/api/rooms/(${ID_PATTERN})/chamber-lifecycle$`));
       if (lifecycleMatch) {
         const roomId=lifecycleMatch[1],token=bearerToken(request);
-        if(!allowRequest(request,`chamber-lifecycle:${roomId}`,60)){json(request,response,429,{code:'RATE_LIMITED',error:'请稍后重试'});return;}
+        if(!allowRequest(request,'chamber-lifecycle',60)){json(request,response,429,{code:'RATE_LIMITED',error:'请稍后重试'});return;}
         let result;
-        if(request.method==='GET') {store.chamberLifecycle.deviceForToken(roomId,token);result=store.chamberLifecycle.state(roomId);}
+        if(request.method==='GET') result=store.chamberLifecycle.readForToken(roomId,token);
         else if(request.method==='POST') {
           const body=await readJson(request);
           if(body.action==='inspect')result=store.chamberLifecycle.inspect(roomId,body.input);
@@ -1021,12 +1044,11 @@ export async function startServer(options = {}) {
           json(request, response, 200, await store.chamberHistory.save(roomId, member.deviceId, body)); return;
         }
         if (request.method === 'GET') {
-          if (unitId) json(request, response, 200, store.chamberHistory.read(roomId, unitId));
-          else {
-            const state = store.chamberInvitations.state(roomId), owner = member.role === 'creator' ? state?.creatorBinding.identity : state?.joinerBinding?.identity;
-            if (!owner) throw new Error('UNAUTHORIZED');
-            json(request, response, 200, store.chamberHistory.list(roomId, owner.id, Number(url.searchParams.get('after') ?? 0)));
-          }
+          const state = store.chamberInvitations.state(roomId);
+          const owner = member.role === 'creator' ? state?.creatorBinding.identity : state?.joinerBinding?.identity;
+          if (!owner) throw new Error('UNAUTHORIZED');
+          json(request, response, 200, unitId ? store.chamberHistory.read(roomId, owner.id, unitId)
+            : store.chamberHistory.list(roomId, owner.id, Number(url.searchParams.get('after') ?? 0)));
           return;
         }
         throw new Error('INVALID_BACKUP');
@@ -1035,7 +1057,7 @@ export async function startServer(options = {}) {
       const chamberInviteMatch = pathname.match(new RegExp(`^/api/rooms/(${ID_PATTERN})/chamber-invitation$`));
       if (chamberInviteMatch) {
         const roomId = chamberInviteMatch[1], token = bearerToken(request);
-        if (!allowRequest(request, `chamber-invite:${roomId}`, 90)) { json(request, response, 429, { error: '请稍后重试', code: 'RATE_LIMITED' }); return; }
+        if (!allowRequest(request, 'chamber-invite', 90)) { json(request, response, 429, { error: '请稍后重试', code: 'RATE_LIMITED' }); return; }
         const device = store.authenticatedDevice(roomId, token);
         if (request.method === 'GET' && device?.role === 'creator') {
           json(request, response, 200, store.chamberInvitations.state(roomId, true)); return;
@@ -1066,7 +1088,7 @@ export async function startServer(options = {}) {
           json(request, response, 401, { error: 'UNAUTHORIZED' });
           return;
         }
-        if (!allowRequest(request, `join:${roomId}`, 30)) {
+        if (!allowRequest(request, 'join', 30)) {
           response.setHeader('Retry-After', '60');
           json(request, response, 429, { error: '请求过于频繁', code: 'RATE_LIMITED' });
           return;
@@ -1159,7 +1181,7 @@ export async function startServer(options = {}) {
 
       const claimDeviceLinkMatch = pathname.match(new RegExp(`^/api/device-links/(${ID_PATTERN})/claim$`));
       if (request.method === 'POST' && claimDeviceLinkMatch) {
-        if (!allowRequest(request, `claim-device-link:${claimDeviceLinkMatch[1]}`, 20)) {
+        if (!allowRequest(request, 'claim-device-link', 20)) {
           response.setHeader('Retry-After', '60');
           json(request, response, 429, { error: '请求过于频繁', code: 'RATE_LIMITED' });
           return;
@@ -1209,7 +1231,7 @@ export async function startServer(options = {}) {
       if (request.method === 'POST' && claimRepairLinkMatch) {
         const body = await readJson(request);
         if (body.candidateProof!==undefined&&(typeof body.candidateProof!=='string'||!/^[-_A-Za-z0-9]{43}$/.test(body.candidateProof)))throw new Error('INVALID_REPAIR_LINK');
-        if (typeof body.secret !== 'string' || body.secret.length < 32 || body.secret.length > 512 || !validatePublicBundle(body.bundle) || !body.bundle.mlsKeyPackage || typeof body.deviceAccessToken !== 'string' || body.deviceAccessToken.length < 32 || !validDeviceMetadata(body.deviceName, body.capabilities ?? [])) {
+        if (typeof body.secret !== 'string' || body.secret.length < 32 || body.secret.length > 512 || !validatePublicBundle(body.bundle) || !body.bundle.mlsKeyPackage || typeof body.deviceAccessToken !== 'string' || body.deviceAccessToken.length < 32 || body.deviceAccessToken.length > 512 || !validDeviceMetadata(body.deviceName, body.capabilities ?? [])) {
           json(request, response, 400, { error: 'INVALID_REPAIR_LINK' }); return;
         }
         const claimed = store.claimRepairLink(claimRepairLinkMatch[1], body.secret, body.bundle, body.deviceAccessToken, body.deviceName.trim(), body.capabilities ?? [], body.candidateProof);
@@ -1390,7 +1412,7 @@ export async function startServer(options = {}) {
       const unreadMatch = pathname.match(new RegExp(`^/api/rooms/(${ID_PATTERN})/unread/(${ID_PATTERN})$`));
       if (unreadMatch && (request.method === 'GET' || request.method === 'POST')) {
         const [, roomId, deviceId] = unreadMatch;
-        if (!allowRequest(request, `unread:${request.method}:${roomId}:${deviceId}`, 240)) {
+        if (!allowRequest(request, `unread:${request.method}`, 240)) {
           response.setHeader('Retry-After', '60');
           json(request, response, 429, { error: '请求过于频繁', code: 'RATE_LIMITED' });
           return;
@@ -1572,6 +1594,7 @@ export async function startServer(options = {}) {
         if (!action && request.method === 'GET') { json(request,response,200,store.blobStatus(roomId,blobId)); return; }
         if (action === 'complete' && request.method === 'POST') {
           if (!allowWrite(request,response,'blob-complete',roomId,grant.deviceId)) return;
+          faultStage = 'upload.complete';
           const completed = await store.completeBlob(roomId,blobId,grant.deviceId);
           blobTransfers.read(token,roomId,blobId,'upload'); json(request,response,200,completed); return;
         }
@@ -1580,6 +1603,7 @@ export async function startServer(options = {}) {
           if (!Number.isSafeInteger(index) || index < 0 || index >= store.blobStatus(roomId,blobId).chunkCount) { json(request,response,400,{error:'INVALID_CHUNK_INDEX'}); return; }
           if (request.method === 'PUT') {
             if (!allowWrite(request,response,'blob-transfer-chunk',roomId,grant.deviceId)) return;
+            faultStage = 'upload.write';
             const bytes = await readBody(request,MAX_CHUNK_BYTES);
             blobTransfers.read(token,roomId,blobId,'upload');
             await store.putBlobChunk(roomId,blobId,index,bytes,grant.deviceId);
@@ -1698,11 +1722,13 @@ export async function startServer(options = {}) {
       const [status, message, code] = normalizeError(error);
       const faultId = faultStage && faults?.server(faultStage,error,request.headers['x-client-release']);
       if (faultId) response.setHeader('X-Fault-Id',faultId);
-      if (status === 500 && !faultStage) console.error('Request failed:', error instanceof Error ? error.message : 'unknown');
+      if (status === 500 && !faultStage) console.error('Request failed:', code);
       json(request, response, status, { error: message, code: faultStage && status === 500 ? 'INTERNAL_ERROR' : code });
     }
   });
 
+  const connectionsBySource = new Map();
+  const maxConnectionsPerSource = numericOption(options.maxConnectionsPerSource, 32);
   const webSocketServer = new WebSocketServer({ noServer: true, maxPayload: MAX_JSON_BYTES });
   httpServer.on('upgrade', (request, socket, head) => {
     let url;
@@ -1721,11 +1747,21 @@ export async function startServer(options = {}) {
         return false;
       }
     })();
-    if (request.headers.host === new URL(adminOrigin).host || url.pathname !== '/ws' || !originAllowed || webSocketServer.clients.size >= maxConnectionsTotal) {
+    const source = clientAddress(request);
+    if (request.headers.host === new URL(adminOrigin).host || url.pathname !== '/ws' || !originAllowed ||
+        webSocketServer.clients.size >= maxConnectionsTotal || (connectionsBySource.get(source) ?? 0) >= maxConnectionsPerSource) {
       socket.destroy();
       return;
     }
-    webSocketServer.handleUpgrade(request, socket, head, (ws) => webSocketServer.emit('connection', ws, request));
+    webSocketServer.handleUpgrade(request, socket, head, ws => {
+      connectionsBySource.set(source, (connectionsBySource.get(source) ?? 0) + 1);
+      ws.once('close', () => {
+        const remaining = connectionsBySource.get(source) - 1;
+        if (remaining > 0) connectionsBySource.set(source, remaining);
+        else connectionsBySource.delete(source);
+      });
+      webSocketServer.emit('connection', ws, request);
+    });
   });
 
   webSocketServer.on('connection', (socket) => {
@@ -1794,6 +1830,7 @@ export async function startServer(options = {}) {
               JSON.stringify(device.capabilities ?? []) !== JSON.stringify([...new Set(offeredCapabilities)]);
             if (capabilitiesChanged) store.updateMemberCapabilities(message.roomId, device.deviceId, offeredCapabilities);
             session = { release: clientVersion(message.release), bytePages: message.syncProtocol === 'byte-pages-v1', roomId: message.roomId, deviceId: device.deviceId, role: device.role, view: 'away',
+              ...(isUuid(message.callPageKey) ? { callPageKey: message.callPageKey } : {}),
               ...(message.callIdentity ? { callIdentity: message.callIdentity } : {}) };
             if ((clientsByRoom.get(session.roomId)?.size ?? 0) >= maxConnectionsPerRoom) {
               socket.close(4429, 'Room connection limit exceeded');
@@ -1801,7 +1838,7 @@ export async function startServer(options = {}) {
             }
             registerSocket(session, socket);
             // Keep an in-flight call alive across a short WebSocket transport
-            // flap; the authenticated device identity is the rebind key.
+            // flap for the same authenticated device and page.
             const state = store.roomState(session.roomId);
             send(socket, { type: 'ready', state: publicState(state) });
             callService.rebind(socket, session);
@@ -2009,6 +2046,8 @@ export async function startServer(options = {}) {
     try {
 
       store.cleanupExpiredDeviceLinks();
+      store.cleanupExpiredRepairLinks();
+      store.personalDevices.sweep();
       store.browserAccess.sweep();
       store.cleanupExpiredRecoveryRequests();
     } catch (error) {
@@ -2017,15 +2056,6 @@ export async function startServer(options = {}) {
     void store.cleanupExpiredBlobs(cutoff).catch((error) => {
       console.error('Incomplete blob cleanup failed:', error instanceof Error ? error.message : 'unknown');
     });
-    const orphanCutoff = new Date(Date.now() - orphanRoomTtlMs).toISOString();
-    const unjoinedCutoff = new Date(Date.now() - 60 * 60 * 1000).toISOString();
-    try {
-      store.cleanupOrphanRooms(unjoinedCutoff);
-      store.cleanupOrphanRooms(orphanCutoff);
-      void store.cleanupDeletedRooms().catch(() => console.error('Deleted room file cleanup pending'));
-    } catch (error) {
-      console.error('Orphan room cleanup failed:', error instanceof Error ? error.message : 'unknown');
-    }
   }, Math.min(incompleteBlobTtlMs, 60 * 60 * 1000));
   cleanupTimer.unref?.();
   const orphanTimer = setInterval(() => {
@@ -2046,6 +2076,7 @@ export async function startServer(options = {}) {
       clearInterval(orphanTimer);
       clearInterval(webSocketHeartbeatTimer);
       callService.close();
+      await roomAnalytics?.close();
       for (const clients of clientsByRoom.values()) {
         for (const socket of clients) socket.close(1001, 'Server shutting down');
       }

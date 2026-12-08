@@ -37,7 +37,7 @@ async function envelope(identity: PrivateIdentity, recipientId: string, roomId: 
 }
 
 type Frame = { type: string; callId?: string; state?: string; code?: string; acceptedBy?: string; envelope?: CallEnvelope; [key: string]: unknown };
-async function connect(server: Awaited<ReturnType<typeof startServer>>, roomId: string, identity: PrivateIdentity, token: string, callIdentity?: unknown) {
+async function connect(server: Awaited<ReturnType<typeof startServer>>, roomId: string, identity: PrivateIdentity, token: string, callIdentity?: unknown, callPageKey = crypto.randomUUID()) {
   const socket = new WebSocket(`ws://127.0.0.1:${server.port}/ws`);
   const frames: Frame[] = [];
   socket.on('message', (raw) => { frames.push(JSON.parse(raw.toString())); });
@@ -51,9 +51,9 @@ async function connect(server: Awaited<ReturnType<typeof startServer>>, roomId: 
   };
   await new Promise<void>((resolve, reject) => { socket.once('open', resolve); socket.once('error', reject); });
   cleanups.push(() => { socket.terminate(); });
-  socket.send(JSON.stringify({ type: 'auth', roomId, accessToken: token, deviceId: identity.publicBundle.deviceId, capabilities: ['webrtc-call-v1'], ...(callIdentity === undefined ? {} : { callIdentity }) }));
+  socket.send(JSON.stringify({ type: 'auth', callPageKey, roomId, accessToken: token, deviceId: identity.publicBundle.deviceId, capabilities: ['webrtc-call-v1'], ...(callIdentity === undefined ? {} : { callIdentity }) }));
   await waitFor((frame) => frame.type === 'ready');
-  return { socket, frames, waitFor, send: (value: unknown) => socket.send(JSON.stringify(value)) };
+  return { socket, callPageKey, frames, waitFor, send: (value: unknown) => socket.send(JSON.stringify(value)) };
 }
 
 async function setup(options = {}) {
@@ -149,12 +149,35 @@ describe('ephemeral encrypted call transport', () => {
     b.socket.terminate();
     // A short transport flap must not tear down the authenticated call. The
     // same device can rebind a fresh WebSocket and continue negotiation.
-    const b2 = await connect(server, roomId, callee, calleeToken);
+    const b2 = await connect(server, roomId, callee, calleeToken, undefined, b.callPageKey);
     expect(await b2.waitFor(frame => frame.callId === nextId && frame.state === 'accepted')).toMatchObject({ acceptedBy: callee.publicBundle.deviceId });
     const resumedSignal = await make('signal', false, { callId: nextId });
     a.send({ type: 'call', envelope: resumedSignal });
     expect(await b2.waitFor((frame) => frame.envelope?.eventId === resumedSignal.eventId)).toEqual({ type: 'call', envelope: resumedSignal });
     expect(nextId).not.toBe(callId);
+  });
+
+  it('keeps an accepted call on its page and rebinds while the old transport is still open', async () => {
+    const { server, roomId, callee, calleeToken, a, b, callId, make } = await setup();
+    a.send({ type: 'call', envelope: await make('invite') });
+    await b.waitFor(frame => frame.envelope?.action === 'invite');
+    const otherPage = await connect(server, roomId, callee, calleeToken);
+    b.send({ type: 'call', envelope: await make('accept', true) });
+    await otherPage.waitFor(frame => frame.callId === callId && frame.state === 'accepted');
+    const otherTransport = await connect(server, roomId, callee, calleeToken, undefined, otherPage.callPageKey);
+    const originalSignal = await make('signal');
+    a.send({ type: 'call', envelope: originalSignal });
+    await b.waitFor(frame => frame.envelope?.eventId === originalSignal.eventId);
+    expect(otherTransport.frames.some(frame => frame.envelope?.eventId === originalSignal.eventId)).toBe(false);
+    const replacement = await connect(server, roomId, callee, calleeToken, undefined, b.callPageKey);
+    await replacement.waitFor(frame => frame.callId === callId && frame.state === 'accepted');
+    expect(b.socket.readyState).toBe(WebSocket.OPEN);
+    b.socket.close(1000, 'Locked');
+    await new Promise<void>(resolve => b.socket.once('close', resolve));
+    const next = await make('signal');
+    a.send({ type: 'call', envelope: next });
+    await replacement.waitFor(frame => frame.envelope?.eventId === next.eventId);
+    expect(JSON.stringify(otherPage.frames)).not.toContain(b.callPageKey);
   });
 
   it('requires live device authentication for TURN credentials and never returns the shared secret', async () => {

@@ -3213,5 +3213,6 @@
   "上一个视频": "Previous video",
   "下一个视频": "Next video",
   "暂时无法读取全文": "Full post is temporarily unavailable",
-  "暂时无法进入全屏": "Full screen is temporarily unavailable"
+  "暂时无法进入全屏": "Full screen is temporarily unavailable",
+  "本机数据已由新版密室更新。请刷新页面，或使用最新版应用重新打开。": "A newer version of Chamber updated the data on this device. Reload the page or reopen it in the latest app."
 }

@@ -22,7 +22,8 @@ export function previewTarget(value) {
   if (typeof value !== 'string' || value.length > 2048 || /[\s\\\u0000-\u001f\u007f]/.test(value)) throw new Error('PREVIEW_TARGET');
   let u;try{u=new URL(value);}catch{throw new Error('PREVIEW_TARGET');}
   if (!['https:','http:'].includes(u.protocol) || u.username || u.password || u.hash
-    || u.port && !['80','443'].includes(u.port) || !u.hostname.includes('.')
+    || u.port && !['80','443'].includes(u.port) || !u.hostname.includes('.') || u.hostname.endsWith('.')
+    || /(?:^|\.)aix\.shui\.click$/i.test(u.hostname)
     || /(?:localhost|\.local|\.internal|\.localhost|\.test|\.invalid)$/i.test(u.hostname)
     || /(?:invite|recovery|device-link|repair-link|browser-access|short-invite)/i.test(u.pathname)
     || [...u.searchParams.keys()].some(key => /token|secret|password|recovery|invite|mnemonic|(?:^|_)key|credential|proof/i.test(key))

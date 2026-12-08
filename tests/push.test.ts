@@ -2,8 +2,10 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { afterEach, describe, expect, it } from 'vitest';
-import { validatePushSubscription } from '../server/push.mjs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import webpush from 'web-push';
+import dns from 'node:dns/promises';
+import { createPushService, validatePushSubscription } from '../server/push.mjs';
 import { createStore } from '../server/storage.mjs';
 
 const directories: string[] = [];
@@ -33,6 +35,30 @@ describe('privacy-preserving push subscriptions', () => {
     expect(validatePushSubscription({ ...valid, endpoint: 'https://[::1]/subscription' })).toBe(false);
     expect(validatePushSubscription({ ...valid, endpoint: 'https://evil.example/subscription' })).toBe(false);
     expect(validatePushSubscription({ ...valid, keys: { ...valid.keys, auth: 'not base64+' } })).toBe(false);
+  });
+
+  it('pins the checked DNS answer for a bounded payload-free wake', async () => {
+    const address = { address: '8.8.8.8', family: 4 };
+    const lookup = vi.spyOn(dns, 'lookup').mockResolvedValue([address] as never);
+    vi.spyOn(webpush, 'setVapidDetails').mockImplementation(() => {});
+    const send = vi.spyOn(webpush, 'sendNotification').mockImplementation(async (_subscription, payload, options) => {
+      expect(payload).toBeUndefined();
+      expect(options).toMatchObject({ timeout: 5000, TTL: 60, topic: 'quiet-room-wake' });
+      const agent = options?.agent as import('node:https').Agent;
+      agent.options.lookup('fcm.googleapis.com', { all: true }, (error: Error, result: unknown) => {
+        expect(error).toBeNull(); expect(result).toEqual([address]);
+      });
+      return { statusCode: 201, body: '', headers: {} };
+    });
+    try {
+      const service = createPushService({ publicKey: 'test', privateKey: 'test' });
+      const subscription = { endpoint: 'https://fcm.googleapis.com/test', keys: { p256dh: 'a', auth: 'b' } };
+      expect(await service.wake(subscription)).toEqual({ delivered: true });
+      expect(lookup).toHaveBeenCalledOnce();
+      lookup.mockResolvedValueOnce([{ address: '127.0.0.1', family: 4 }] as never);
+      expect((await service.wake(subscription)).delivered).toBe(false);
+      expect(send).toHaveBeenCalledOnce();
+    } finally { vi.restoreAllMocks(); }
   });
 
   it('stores only one endpoint per enrolled device and excludes the sender', async () => {

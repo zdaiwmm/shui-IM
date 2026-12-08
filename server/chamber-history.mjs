@@ -80,8 +80,8 @@ export function createChamberHistory(db, { getMember, chamberInvitations }) {
         db.exec('COMMIT'); return { saved: true };
       } catch (cause) { db.exec('ROLLBACK'); throw cause; }
     },
-    read(roomId, unitId) {
-      const row = db.prepare('SELECT record FROM chamber_history WHERE room_id=? AND unit_id=?').get(roomId, unitId);
+    read(roomId, ownerId, unitId) {
+      const row = db.prepare('SELECT record FROM chamber_history WHERE room_id=? AND owner_id=? AND unit_id=?').get(roomId, ownerId, unitId);
       if (!row) throw new Error('BACKUP_NOT_FOUND'); return JSON.parse(row.record);
     },
     list(roomId, ownerId, after = 0) {

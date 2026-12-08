@@ -1,6 +1,8 @@
 import webpush from 'web-push';
 import dns from 'node:dns/promises';
 import { isIP } from 'node:net';
+import { Agent } from 'node:https';
+import { publicAddress } from './link-preview.mjs';
 
 export const DEFAULT_ALLOWED_ENDPOINT_HOSTS = [
   'fcm.googleapis.com',
@@ -54,16 +56,24 @@ function isPrivateAddress(address) {
     (first === 203 && second === 0);
 }
 
-async function assertSafePushEndpoint(endpoint, allowedHosts) {
+async function pushAgent(endpoint, allowedHosts) {
   const url = new URL(endpoint);
   if (url.protocol !== 'https:' || !hostAllowed(url.hostname, allowedHosts)) {
     throw new Error('推送服务地址不在允许范围内');
   }
   if (isIP(url.hostname) && isPrivateAddress(url.hostname)) throw new Error('推送服务地址不能指向本机或内网');
   const addresses = await dns.lookup(url.hostname, { all: true, verbatim: true });
-  if (!addresses.length || addresses.some(({ address }) => isPrivateAddress(address))) {
+  if (!addresses.length || addresses.some(({ address }) => !publicAddress(address) || isPrivateAddress(address))) {
     throw new Error('推送服务地址解析到了本机或内网地址');
   }
+  // Keep TLS hostname verification on the endpoint while connecting only
+  // to an address from the checked answer, including Node's dual-stack path.
+  return new Agent({ keepAlive: false, lookup(host, options, callback) {
+    const candidates = addresses.filter(item => !options.family || item.family === options.family);
+    if (host !== url.hostname || !candidates.length) { callback(new Error('PUSH_ENDPOINT_UNAVAILABLE')); return; }
+    if (options.all) callback(null, candidates);
+    else callback(null, candidates[0].address, candidates[0].family);
+  } });
 }
 
 export function createPushService(options = {}) {
@@ -81,15 +91,16 @@ export function createPushService(options = {}) {
     allowedHosts,
     async wake(subscription) {
       if (!enabled) return { delivered: false, disabled: true };
+      let agent;
       try {
-        await assertSafePushEndpoint(subscription.endpoint, allowedHosts);
+        agent = await pushAgent(subscription.endpoint, allowedHosts);
         // Deliberately omit a payload. Push providers receive only a generic wake-up,
         // never the room id, sender, message type, text, attachment metadata, or count.
         await webpush.sendNotification({
           endpoint: subscription.endpoint,
           keys: subscription.keys,
         }, undefined, {
-          TTL: 60,
+          agent, timeout: 5000, TTL: 60,
           urgency: 'high',
           topic: 'quiet-room-wake',
         });
@@ -102,6 +113,8 @@ export function createPushService(options = {}) {
           statusCode,
           message: error instanceof Error ? error.message : 'PUSH_FAILED',
         };
+      } finally {
+        agent?.destroy();
       }
     },
   };

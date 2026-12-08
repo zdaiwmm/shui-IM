@@ -25,6 +25,7 @@ export function createRoomArchives(db,{maxArchiveBytes=1024**3,maxTotalBytes=10*
   db.exec(`CREATE TABLE IF NOT EXISTS private_archives_v2(id TEXT PRIMARY KEY,room_id TEXT NOT NULL,device_id TEXT NOT NULL,descriptor TEXT NOT NULL,owner_role TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS private_archive_access_v2(archive_id TEXT PRIMARY KEY REFERENCES private_archives_v2(id),read_hash TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS private_archive_objects_v2(cursor INTEGER PRIMARY KEY AUTOINCREMENT,archive_id TEXT NOT NULL REFERENCES private_archives_v2(id),id TEXT NOT NULL,record TEXT NOT NULL,bytes INTEGER NOT NULL,UNIQUE(archive_id,id));
+    CREATE INDEX IF NOT EXISTS private_objects_cursor_bytes ON private_archive_objects_v2(archive_id,cursor,bytes);
     CREATE TABLE IF NOT EXISTS private_archive_admin_meta_v1(archive_id TEXT PRIMARY KEY REFERENCES private_archives_v2(id),created_at TEXT,last_written_at TEXT);`);
   const descriptor=id=>{const row=db.prepare('SELECT descriptor FROM private_archives_v2 WHERE id=?').get(id);if(!row)throw new Error('BACKUP_NOT_FOUND');return JSON.parse(row.descriptor);};
   const readable=(id,token)=>{

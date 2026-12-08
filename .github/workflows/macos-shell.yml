@@ -1,0 +1,32 @@
+name: macOS shell
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'desktop/macos/**'
+      - 'scripts/build-macos-app.mjs'
+      - '.github/workflows/macos-shell.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'desktop/macos/**'
+      - 'scripts/build-macos-app.mjs'
+      - '.github/workflows/macos-shell.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compile both supported architectures and exercise the offline window
+        shell: bash
+        run: |
+          for arch in arm64 x86_64; do
+            xcrun swiftc -O -target "${arch}-apple-macos13.0" -framework AppKit -framework WebKit \
+              desktop/macos/Chamber.swift -o "$RUNNER_TEMP/Chamber-$arch"
+          done
+          "$RUNNER_TEMP/Chamber-$(uname -m)" --self-test | grep -Fx 'CHAMBER_MAC_SELF_TEST PASS'

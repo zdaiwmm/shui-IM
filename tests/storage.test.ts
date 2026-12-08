@@ -43,6 +43,16 @@ describe('server ciphertext storage', () => {
       const candidate=withMls(crypto.randomUUID());
       clock.mockReturnValue(Date.parse(deadline)-1);
       expect(store.claimRepairLink(linkId,secret,candidate,'f'.repeat(43),'New phone',['room-archive-v2']).link.claimedDeviceId).toBe(candidate.deviceId);
+      const replay = () => store.claimRepairLink(linkId, secret, candidate, 'f'.repeat(43), 'New phone', ['room-archive-v2']);
+      expect(replay().link.claimedDeviceId).toBe(candidate.deviceId);
+      expect(replay().state.members.filter(member => member.deviceId === candidate.deviceId)).toHaveLength(1);
+      expect(() => store.claimRepairLink(linkId, secret, { ...candidate, mlsKeyPackage: 'B'.repeat(64) }, 'f'.repeat(43), 'New phone')).toThrow('REPAIR_LINK_CLAIMED');
+      expect(() => store.claimRepairLink(linkId, secret, candidate, 'g'.repeat(43), 'New phone')).toThrow('REPAIR_LINK_CLAIMED');
+      expect(() => store.claimRepairLink(linkId, secret, candidate, 'f'.repeat(513), 'New phone')).toThrow('INVALID_REPAIR_LINK');
+      expect(() => store.claimRepairLink(linkId, secret, candidate, 'f'.repeat(43), 'New phone', [], 'h'.repeat(43))).toThrow('REPAIR_LINK_CLAIMED');
+      expect(store.cleanupExpiredRepairLinks(deadline)).toBe(1);
+      expect(store.getMember(roomId, candidate.deviceId)).toBeNull();
+      expect(store.getMember(roomId, joiner).status).toBe('active');
       clock.mockReturnValue(Date.parse(deadline));
       expect(()=>store.claimRepairLink(linkId,secret,candidate,'f'.repeat(43),'New phone',['room-archive-v2'])).toThrow('INVALID_REPAIR_LINK');
     } finally { store.close(); }
@@ -101,6 +111,24 @@ describe('server ciphertext storage', () => {
       .run(roomId, crypto.randomUUID(), creatorId, crypto.randomUUID(), 'add', '{"action":"add"}', createdAt);
     database.close();
 
+    // A conflicting legacy staging table fails after BEGIN IMMEDIATE. Verify the
+    // connection at close, then remove only this fixture's conflict and retry.
+    const conflicting = new DatabaseSync(path.join(dataDir, 'quiet-room.sqlite'));
+    conflicting.exec('CREATE TABLE members_v2(fixture)');
+    conflicting.close();
+    const close = DatabaseSync.prototype.close;
+    let closedState;
+    const observed = vi.spyOn(DatabaseSync.prototype, 'close').mockImplementation(function(this: DatabaseSync) {
+      closedState = [this.isTransaction, this.prepare('PRAGMA foreign_keys').get()?.foreign_keys];
+      close.call(this);
+    });
+    try {
+      await expect(createStore({ dataDir })).rejects.toThrow('members_v2 already exists');
+      expect(closedState).toEqual([false, 1]);
+    } finally { observed.mockRestore(); }
+    const retry = new DatabaseSync(path.join(dataDir, 'quiet-room.sqlite'));
+    retry.exec('DROP TABLE members_v2');
+    retry.close();
     const store = await createStore({ dataDir });
     expect(store.roomState(roomId).members[0]).toMatchObject({
       deviceId: creatorId,

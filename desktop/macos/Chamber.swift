@@ -16,7 +16,7 @@ final class ChamberApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
         NSApp.setActivationPolicy(.regular)
         makeMenu()
         let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .default()
+        configuration.websiteDataStore = smoke ? .nonPersistent() : .default()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.applicationNameForUserAgent = "ChamberDesktop/1.0"
         webView = WKWebView(frame: .zero, configuration: configuration)
@@ -93,7 +93,12 @@ final class ChamberApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
         failure?.removeFromSuperview(); failure = nil
         if smoke {
             webView.evaluateJavaScript("({secure:window.isSecureContext,title:document.querySelector('h1').textContent})") { result, error in
-                print("CHAMBER_MAC_SELF_TEST \(error == nil && (result as? [String:Any])?["title"] as? String == "Chamber" ? "PASS" : "FAIL")")
+                let rendered = error == nil && (result as? [String: Any])?["title"] as? String == "Chamber"
+                self.webView(webView, didFailProvisionalNavigation: nil, withError: NSError(domain: "WebKitErrorDomain", code: 102))
+                self.webView(webView, didFail: nil, withError: NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled))
+                let keptPage = self.failure == nil
+                self.webView(webView, didFail: nil, withError: NSError(domain: NSURLErrorDomain, code: NSURLErrorCannotConnectToHost))
+                print("CHAMBER_MAC_SELF_TEST \(rendered && keptPage && self.failure != nil ? "PASS" : "FAIL")")
                 NSApp.terminate(nil)
             }
         }
@@ -102,7 +107,12 @@ final class ChamberApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { showFailure(error) }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { reloadPage() }
     private func showFailure(_ error: Error) {
-        if (error as NSError).code == NSURLErrorCancelled { return }
+        let failureReason = error as NSError
+        if (failureReason.domain == NSURLErrorDomain && failureReason.code == NSURLErrorCancelled) ||
+            (failureReason.domain == "WebKitErrorDomain" && failureReason.code == 102) {
+            // The policy delegate handed this navigation to a download or another window.
+            return
+        }
         failure?.removeFromSuperview()
         let panel = NSView(frame: webView.bounds)
         panel.autoresizingMask = [.width, .height]

@@ -42,7 +42,7 @@ services:
       MAX_CONNECTIONS_PER_ROOM: 8
       MAX_CONNECTIONS_TOTAL: 1000
       INCOMPLETE_BLOB_TTL_MS: 86400000
-      ORPHAN_ROOM_TTL_MS: 86400000
+      ORPHAN_ROOM_TTL_MS: 3600000
       TRUSTED_PROXY_ADDRESSES: ${TRUSTED_PROXY_ADDRESSES:-127.0.0.1,::1}
       PUSH_ALLOWED_HOSTS: ${PUSH_ALLOWED_HOSTS:-fcm.googleapis.com,android.googleapis.com,updates.push.services.mozilla.com,push.services.mozilla.com,web.push.apple.com,*.push.apple.com,*.notify.windows.com}
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}

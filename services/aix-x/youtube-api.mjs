@@ -1,8 +1,6 @@
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { spawn } from 'node:child_process';
 import { AixError, boundedBody, plainText } from './x-api.mjs';
 
-const run = promisify(execFile);
 export const YOUTUBE_VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 const METADATA_TTL = 120_000;
 const MAX_VIDEO_BYTES = 768 * 1024 * 1024;
@@ -14,11 +12,57 @@ export function createYouTubeExtractor({ binary = 'yt-dlp', proxy } = {}) {
       '--no-check-formats', '--ignore-no-formats-error', '--socket-timeout', '5', '--extractor-retries', '0',
       '--dump-single-json', ...(proxy ? [] : ['--proxy', '']), '--', `https://www.youtube.com/watch?v=${id}`,
     ];
-    const { stdout } = await run(binary, args, {
-      signal, timeout: 11_000, killSignal: 'SIGKILL', maxBuffer: 4 * 1024 * 1024,
+    const lifetime = AbortSignal.any([signal, AbortSignal.timeout(11_000)]);
+    lifetime.throwIfAborted();
+    const grouped = process.platform !== 'win32';
+    const child = spawn(binary, args, {
+      detached: grouped, stdio: ['ignore', 'pipe', 'ignore'],
       env: { PATH: process.env.PATH, LANG: 'C.UTF-8', ...(proxy ? { http_proxy: proxy, https_proxy: proxy } : {}) },
     });
-    return JSON.parse(stdout);
+    // yt-dlp can exit before its JS runtime. Reap the whole extraction group,
+    // including children that inherited stdout and would hold close() open.
+    const finished = Promise.withResolvers();
+    let stopped = false;
+    function stop() {
+      if (stopped || !Number.isSafeInteger(child.pid) || child.pid <= 0) return;
+      stopped = true;
+      try {
+        if (grouped) process.kill(-child.pid, 'SIGKILL');
+        else child.kill('SIGKILL');
+      } catch (error) {
+        if (error.code === 'ESRCH' || child.exitCode !== null || child.signalCode !== null) return;
+        // A denied group signal must not throw from an event handler. Try the
+        // leader directly and let the caller finish even if the OS refuses.
+        try { child.kill('SIGKILL'); } catch {}
+        child.unref();
+      }
+    }
+    function fail(error) {
+      finished.reject(error);
+      stop();
+      child.stdout.destroy();
+    }
+    const aborted = () => fail(lifetime.reason);
+    const chunks = [];
+    let size = 0;
+    child.stdout.on('data', chunk => {
+      size += chunk.length;
+      if (size <= 4 * 1024 * 1024) chunks.push(chunk);
+      else fail(new AixError(502, 'UPSTREAM_RESPONSE'));
+    });
+    child.stdout.once('error', fail);
+    child.once('error', fail);
+    child.once('exit', stop);
+    child.once('close', code => finished.resolve(code));
+    lifetime.addEventListener('abort', aborted, { once: true });
+    try {
+      const code = await finished.promise;
+      lifetime.throwIfAborted();
+      if (code !== 0) throw new AixError(502, 'UPSTREAM_RESPONSE');
+      return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    } finally {
+      lifetime.removeEventListener('abort', aborted);
+    }
   };
 }
 

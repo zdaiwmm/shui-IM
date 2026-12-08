@@ -33,27 +33,45 @@ describe('own-device metadata directory', () => {
     await expect(sealOwnDirectory(vault,members[2]!,records,1)).rejects.toThrow();
     await expect(openOwnDirectory({...receiver,members:members.map(m=>m.deviceId===a.publicBundle.deviceId?{...m,status:'revoked'}:m)},envelope)).rejects.toThrow();
   });
-  it('stores only bounded same-role envelopes and rejects revoked access, spoofing and rollback', () => {
+  it.each([false,true])('validates the v1 signature and current device authorization before storing (admission=%s)', async admission => {
     const db = new DatabaseSync(':memory:');
     try {
       db.exec('CREATE TABLE rooms(room_id TEXT PRIMARY KEY); CREATE TABLE members(room_id TEXT,device_id TEXT,status TEXT)');
-      const room = crypto.randomUUID(); db.prepare('INSERT INTO rooms VALUES(?)').run(room);
-      const a={deviceId:crypto.randomUUID(),role:'creator',status:'active'}, b={deviceId:crypto.randomUUID(),role:'creator',status:'active'}, peer={deviceId:crypto.randomUUID(),role:'joiner',status:'active'};
-      for(const member of [a,b,peer]) db.prepare('INSERT INTO members VALUES(?,?,?)').run(room,member.deviceId,member.status);
-      const members=[a,b,peer], directory=createOwnSpaceDirectory(db,{getMember:(_room:string,id:string)=>members.find(m=>m.deviceId===id),authenticatedDevice:(_room:string,token:string)=>members.find(m=>m.deviceId===token)});
-      const envelope={v:1,purpose:'quiet-room-own-directory-v1',roomId:room,senderId:a.deviceId,recipientId:b.deviceId,revision:2,iv:'i'.repeat(16),ciphertext:'C'.repeat(64),signature:'S'.repeat(86)};
-      directory.save(room,a.deviceId,envelope);
-      expect(directory.read(room,b.deviceId).incoming).toEqual([envelope]);
-      expect(directory.read(room,peer.deviceId).incoming).toEqual([]);
-      expect(()=>directory.save(room,a.deviceId,{...envelope,recipientId:peer.deviceId})).toThrow('UNAUTHORIZED');
-      expect(()=>directory.save(room,b.deviceId,envelope)).toThrow();
-      expect(()=>directory.save(room,a.deviceId,{...envelope,revision:1})).toThrow('DIRECTORY_CONFLICT');
-      b.status='revoked';
-      expect(()=>directory.read(room,b.deviceId)).toThrow('UNAUTHORIZED');
-      expect(()=>directory.save(room,a.deviceId,envelope)).toThrow('UNAUTHORIZED');
-      expect(directory.read(room,a.deviceId).outgoing).toEqual([]);
+      const roomId = crypto.randomUUID();
+      db.prepare('INSERT INTO rooms VALUES(?)').run(roomId);
+      const identities = await Promise.all([generateIdentity(),generateIdentity(),generateIdentity()]);
+      const members = identities.map((identity,index) => ({...identity.publicBundle, role:index === 2 ? 'joiner' : 'creator', status:'active', joinProof:null})) as RoomMember[];
+      for (const m of members) db.prepare('INSERT INTO members VALUES(?,?,?)').run(roomId,m.deviceId,m.status);
+      const [sender, recipient, peer] = members;
+      const vault = {roomId,role:'creator',identity:identities[0],members} as Vault;
+      const byId = (_room:string,id:string) => members.find(m=>m.deviceId===id);
+      const options = {getMember:byId, authenticatedDevice:byId};
+      const box = createOwnSpaceDirectory(db,{...options,admission});
+      const separate = createOwnSpaceDirectory(db,{...options,admission:!admission});
+      const purpose = admission ? 'quiet-room-own-admission-v1' : 'quiet-room-own-directory-v1';
+      const envelope = await sealOwnEnvelope(vault,recipient!,[entry()],2,purpose);
+      const older = await sealOwnEnvelope(vault,recipient!,[entry()],1,purpose);
+      for (let i=0;i<2;i++) await expect(box.save(roomId,sender!.deviceId,envelope)).resolves.toEqual({revision:2});
+      expect(box.read(roomId,recipient!.deviceId).incoming).toEqual([envelope]);
+      expect(box.read(roomId,peer!.deviceId).incoming).toEqual([]);
+      expect(separate.read(roomId,recipient!.deviceId).incoming).toEqual([]);
+      await expect(separate.save(roomId,sender!.deviceId,envelope)).rejects.toThrow('INVALID_DIRECTORY');
+      await expect(box.save(roomId,sender!.deviceId,{...envelope,revision:3})).rejects.toThrow('INVALID_DIRECTORY');
+      await expect(box.save(roomId,sender!.deviceId,older)).rejects.toThrow('DIRECTORY_CONFLICT');
+      await expect(box.save(roomId,sender!.deviceId,{...envelope,recipientId:peer!.deviceId})).rejects.toThrow('UNAUTHORIZED');
+      await expect(box.save(roomId,recipient!.deviceId,envelope)).rejects.toThrow();
+      const next = await sealOwnEnvelope(vault,recipient!,[entry()],3,purpose);
+      for (const revoked of [sender!, recipient!]) {
+        const pending = box.save(roomId,sender!.deviceId,next);
+        revoked.status='revoked';
+        await expect(pending).rejects.toThrow('UNAUTHORIZED');
+        expect(()=>box.read(roomId,revoked.deviceId)).toThrow('UNAUTHORIZED');
+        revoked.status='active';
+      }
+      expect(box.read(roomId,recipient!.deviceId).incoming).toEqual([envelope]);
     } finally { db.close(); }
   });
+
 });
 
 
@@ -75,19 +93,5 @@ describe('own-device room admission isolation', () => {
     await expect(openOwnEnvelope(receiver,{...mail,roomId:crypto.randomUUID()},'quiet-room-own-admission-v1')).rejects.toThrow();
     await expect(openOwnEnvelope(receiver,{...mail,ciphertext:mail.ciphertext.slice(0,-4)+'AAAA'},'quiet-room-own-admission-v1')).rejects.toThrow();
   });
-  it('keeps the admission mailbox separate from metadata and enforces recipient ownership',()=>{
-    const db=new DatabaseSync(':memory:');
-    try{
-      db.exec('CREATE TABLE rooms(room_id TEXT PRIMARY KEY); CREATE TABLE members(room_id TEXT,device_id TEXT,status TEXT)');
-      const room=crypto.randomUUID();db.prepare('INSERT INTO rooms VALUES(?)').run(room);
-      const a={deviceId:crypto.randomUUID(),role:'creator',status:'active'},b={deviceId:crypto.randomUUID(),role:'creator',status:'active'},peer={deviceId:crypto.randomUUID(),role:'joiner',status:'active'};
-      const members=[a,b,peer];for(const m of members)db.prepare('INSERT INTO members VALUES(?,?,?)').run(room,m.deviceId,m.status);
-      const options={authenticatedDevice:(_r:string,t:string)=>members.find(m=>m.deviceId===t),getMember:(_r:string,id:string)=>members.find(m=>m.deviceId===id)};
-      const admission=createOwnSpaceDirectory(db,{...options,admission:true}),directory=createOwnSpaceDirectory(db,options);
-      const mail={v:1,purpose:'quiet-room-own-admission-v1',roomId:room,senderId:a.deviceId,recipientId:b.deviceId,revision:1,iv:'i'.repeat(16),ciphertext:'C'.repeat(64),signature:'S'.repeat(86)};
-      admission.save(room,a.deviceId,mail);expect(admission.read(room,b.deviceId).incoming).toEqual([mail]);expect(directory.read(room,b.deviceId).incoming).toEqual([]);
-      expect(()=>directory.save(room,a.deviceId,mail)).toThrow();expect(()=>admission.save(room,a.deviceId,{...mail,recipientId:peer.deviceId})).toThrow();
-      expect(()=>admission.save(room,b.deviceId,mail)).toThrow();a.status='revoked';expect(()=>admission.read(room,a.deviceId)).toThrow();
-    }finally{db.close();}
-  });
+
 });
