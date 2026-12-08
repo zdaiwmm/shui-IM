@@ -100,6 +100,9 @@ for site in admin.shui.click admin.mijiu.cloud; do
     check_admin / 200
     check_admin /admin-api/expressions 200
     check_admin /ws 404
+    for attempt in 1 2 3 4 5 6 7 8; do check_admin /admin-api/login 200; done
+    check_admin /admin-api/login 429
+    check_admin / 200
     touch "$work/maintenance"
     check_admin /admin-api/expressions 503
     rm "$work/maintenance"

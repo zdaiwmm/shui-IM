@@ -237,10 +237,16 @@ export class AdminWorkspace {
         (host, data) => renderRoomAnalytics(host, data, (next, view) => { void this.roomAnalytics(next, view); }, scope),
         () => { void this.roomAnalytics(period, scope); },
     );
-    feedback = (offset=0,status='all') => this.load<{total:number;offset:number;limit:number;counts:Record<string,number>;items:{id:string;email:string;preview:string;createdAt:string;readAt:string|null}[]}>('用户反馈',`/feedback?offset=${offset}&status=${status}`,(host,data)=>{
+    feedback = (offset=0,status='all') => this.load<{total:number;offset:number;limit:number;capacity:number;counts:Record<string,number>;items:{id:string;email:string;preview:string;createdAt:string;readAt:string|null}[]}>('用户反馈',`/feedback?offset=${offset}&status=${status}`,(host,data)=>{
         const epoch=this.c.epoch();
         host.append(tabs(['all','unread','read'].map((value,index)=>({label:`${['全部','未读','已读'][index]} ${data.counts[value]??0}`,active:status===value,run:()=>void this.feedback(0,value)}))));
         const refresh=el('button','','刷新');refresh.addEventListener('click',()=>void this.feedback(offset,status));host.append(refresh);
+        const remaining = data.capacity - (data.counts.all ?? 0);
+        if (remaining <= data.capacity / 10) {
+            host.append(el('p', 'admin-note', remaining > 0
+                ? `反馈还可接收 ${remaining} 条。已提交的反馈将继续保留。`
+                : '反馈已达容量上限，新的反馈暂时无法提交。'));
+        }
         if(!data.items.length){host.append(emptyState('暂无反馈'));return;}
         const listing=table(['状态','邮箱','反馈摘要','提交时间','操作']);
         const detail=el('section','admin-section');

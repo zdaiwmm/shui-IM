@@ -35,7 +35,7 @@ export function createFeedbackStore(db) {
       const where = status === 'all' ? '' : ` WHERE read_at IS ${status === 'unread' ? '' : 'NOT '}NULL`;
       const counts = db.prepare('SELECT COUNT(*) AS total, COUNT(read_at) AS read FROM user_feedback').get();
       const total = status === 'all' ? counts.total : status === 'read' ? counts.read : counts.total - counts.read;
-      return { total, offset, limit: FEEDBACK_LIMITS.page, counts: { all: counts.total, read: counts.read, unread: counts.total-counts.read },
+      return { total, offset, capacity: FEEDBACK_LIMITS.rows, limit: FEEDBACK_LIMITS.page, counts: { all: counts.total, read: counts.read, unread: counts.total-counts.read },
         items: db.prepare(`SELECT id,email,substr(message,1,100) AS preview,created_at AS createdAt,read_at AS readAt FROM user_feedback${where} ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?`).all(FEEDBACK_LIMITS.page,offset) };
     },
     get(id) { return db.prepare(`SELECT ${fields} FROM user_feedback WHERE id=?`).get(id) ?? null; },
