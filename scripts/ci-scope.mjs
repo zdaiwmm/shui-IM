@@ -18,7 +18,7 @@ export const lightweightDocs = Object.freeze([
 ]);
 export const deliveryScripts = Object.freeze([
   'scripts/publish.mjs', 'scripts/cloud-dispatch.mjs', 'scripts/cloud-publish.mjs',
-  'scripts/cloud-readback.mjs', 'scripts/lightsail-session.py', 'scripts/server-image-stream.py', 'scripts/release.mjs', 'scripts/release-ci.mjs',
+  'scripts/cloud-original-invocation.mjs', 'scripts/cloud-readback.mjs', 'scripts/lightsail-session.py', 'scripts/server-image-stream.py', 'scripts/release.mjs', 'scripts/release-ci.mjs',
   'scripts/release-runtime.mjs', 'scripts/ci-image.mjs', 'scripts/ci-image-retention.mjs',
   'scripts/ci-image-cache.mjs', 'scripts/delivery-evidence.mjs',
   'scripts/deploy-config.mjs', 'scripts/deploy-setup.mjs', 'scripts/deploy-production.sh',
@@ -26,7 +26,7 @@ export const deliveryScripts = Object.freeze([
   'scripts/ci-scope.mjs', 'scripts/check-docs.mjs', 'scripts/check-delivery.mjs',
 ]);
 export const deliveryTests = Object.freeze([
-  'tests/publish.test.ts', 'tests/cloud-publish.test.ts', 'tests/lightsail-session.test.ts', 'tests/publish-efficiency.test.ts',
+  'tests/publish.test.ts', 'tests/cloud-publish.test.ts', 'tests/cloud-original-invocation.test.ts', 'tests/lightsail-session.test.ts', 'tests/publish-efficiency.test.ts',
   'tests/release.test.ts', 'tests/release-entry.test.ts', 'tests/release-timing.test.ts',
   'tests/ci-image.test.ts', 'tests/ci-image-import.test.ts', 'tests/ci-image-retention.test.ts',
   'tests/deploy-config.test.ts', 'tests/deploy-setup.test.ts', 'tests/deploy-environments.test.ts',

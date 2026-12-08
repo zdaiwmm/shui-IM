@@ -57,6 +57,7 @@ node scripts/publish.mjs --readback-only --environment production --sha <同一�
 - `--with-readback` 在精确云回执核对后自动启动原有独立只读回读；回读仍使用本机SSH及命名环境，产物哈希／HTTPS／WebSocket与容器证据单独保存。失败只报告 `READBACK_REQUIRED`，只续跑 `--readback-only`，不再次切换。
 - 同版本云回执以 `ALREADY_DEPLOYED_READBACK_REQUIRED` 进入回读，不伪造 `DEPLOY_VERIFIED`。
 - 派发前将唯一请求ID及应用SHA保存到本任务Git元数据 `quiet-room-cloud-publish/`。响应丢失先按请求ID找到原工作流，之后 `--resume` 跟踪原RunID并读取精确回执；不提交第二个工作流，也不重跑云命令。失败或状态未知时仍检查原InvokeId并独立回读。
+- 主站发布在取得 deploy InvokeId 后失去回执时，使用受保护的 `release-sites.yml`、`mode=readback`、`target=production`、原应用完整 `sha` 及 `original_publish_run=<原 publish.yml RunID>`。该入口只查询原云调用，将原工作流结论、制品身份、前版 SHA、调用状态及可核验的阶段写入 `quiet-room-original-invocation.json`。只有云端成功退出、首尾记录完整且逐项匹配 helper 与镜像回执时才给出 `ORIGINAL_DEPLOY_OK`。原外层发布的结论保留。当前线上状态仍以同一应用 SHA 的独立 `READBACK_OK` 核验；原调用运行中、失败、截断或查询不可用均不能据此重新部署。
 - 不带新增参数的旧入口保留原语义。正在运行的工作流、精确应用目标、已安装helper及其他任务工作树不由本次优化改写。
 
 CI镜像清理额外保护活动发布工作流与最近三个成功doctor／deploy的应用候选，避免main前进立即淘汰已准备批次。
