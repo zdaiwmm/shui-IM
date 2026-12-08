@@ -918,7 +918,7 @@ export async function startServer(options = {}) {
       const lifecycleMatch = pathname.match(new RegExp(`^/api/rooms/(${ID_PATTERN})/chamber-lifecycle$`));
       if (lifecycleMatch) {
         const roomId=lifecycleMatch[1],token=bearerToken(request);
-        if(!allowRequest(request,`chamber-lifecycle:${roomId}`,60)){json(request,response,429,{code:'RATE_LIMITED',error:'请稍后重试'});return;}
+        if(!allowRequest(request,'chamber-lifecycle',60)){json(request,response,429,{code:'RATE_LIMITED',error:'请稍后重试'});return;}
         let result;
         if(request.method==='GET') result=store.chamberLifecycle.readForToken(roomId,token);
         else if(request.method==='POST') {
