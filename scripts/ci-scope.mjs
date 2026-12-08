@@ -26,7 +26,7 @@ export const deliveryScripts = Object.freeze([
   'scripts/ci-scope.mjs', 'scripts/check-docs.mjs', 'scripts/check-delivery.mjs',
 ]);
 export const deliveryTests = Object.freeze([
-  'tests/publish.test.ts', 'tests/cloud-publish.test.ts', 'tests/publish-efficiency.test.ts',
+  'tests/publish.test.ts', 'tests/cloud-publish.test.ts', 'tests/lightsail-session.test.ts', 'tests/publish-efficiency.test.ts',
   'tests/release.test.ts', 'tests/release-entry.test.ts', 'tests/release-timing.test.ts',
   'tests/ci-image.test.ts', 'tests/ci-image-import.test.ts', 'tests/ci-image-retention.test.ts',
   'tests/deploy-config.test.ts', 'tests/deploy-setup.test.ts', 'tests/deploy-environments.test.ts',
@@ -39,7 +39,7 @@ export function isOperationalDocument(file) {
   return docPaths.has(file) || /^docs\/requirements\/\d{4}-\d{2}-\d{2}-[a-z0-9][a-z0-9-]*\/README\.md$/.test(file);
 }
 const deliveryPaths = new Set([...deliveryScripts, ...deliveryTests,
-  'tests/server-image-stream.test.py', '.github/workflows/ci.yml', '.github/workflows/publish.yml', '.github/workflows/release-sites.yml']);
+  'tests/server-image-stream.test.py', '.github/workflows/publish.yml', '.github/workflows/release-sites.yml']);
 const root = fileURLToPath(new URL('../', import.meta.url));
 const validSha = value => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value) && !/^0+$/.test(value);
 const complete = reason => ({ mode: 'full', reason });

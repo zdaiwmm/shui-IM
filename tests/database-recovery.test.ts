@@ -34,3 +34,13 @@ it('does not retry a newer database version or replay after the page is hidden',
   expect(sleeping).toHaveBeenCalledTimes(1);
   expect(state.delays).toEqual([100]);
 });
+
+it('returns the recovered result after the second scheduled retry', async () => {
+  const { delays } = foreground();
+  const read = vi.fn()
+    .mockRejectedValueOnce(new DOMException('Connection to indexed database server lost', 'UnknownError'))
+    .mockRejectedValueOnce(new DOMException('connection is closed', 'InvalidStateError'))
+    .mockResolvedValueOnce('ready');
+  await expect(recoverDatabaseRead(read)).resolves.toBe('ready');
+  expect(delays).toEqual([100, 250]);
+});
