@@ -123,6 +123,10 @@ describe('read-only original production invocation lookup', () => {
     const workflow = readFileSync('.github/workflows/release-sites.yml', 'utf8');
     expect(workflow).toContain("inputs.mode == 'readback' && inputs.original_publish_run != ''");
     expect(workflow).toContain("inputs.mode != 'doctor' && inputs.original_publish_run == ''");
+    const sensitiveSteps = workflow.split('      - name:').filter(step =>
+      step.includes("if: matrix.site == 'tokyo-public'") || step.includes('run: node scripts/cloud-publish.mjs'));
+    expect(sensitiveSteps.length).toBeGreaterThan(1);
+    for (const step of sensitiveSteps) expect(step.split('\n').find(line => line.includes('if:'))).toContain("inputs.original_publish_run == ''");
     expect(workflow).toContain('quiet-room-original-invocation.json');
   });
 });

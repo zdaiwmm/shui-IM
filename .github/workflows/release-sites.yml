@@ -62,7 +62,7 @@ jobs:
           [[ "$TARGET" == production || "$TARGET" == tokyo-public ]]
           [[ "$PUBLISH_MODE" =~ ^(doctor|readback|deploy)$ ]]
           if [[ -n "$ORIGINAL_PUBLISH_RUN" ]]; then
-            [[ "$PUBLISH_MODE" == readback && "$TARGET_SELECTION" == production && "$ORIGINAL_PUBLISH_RUN" =~ ^[1-9][0-9]{0,15}$ ]]
+            [[ "$PUBLISH_MODE" == readback && "$TARGET_SELECTION" == production && "$ORIGINAL_PUBLISH_RUN" =~ ^[1-9][0-9]{0,15}$ ]] || exit 1
           fi
           if [[ "$TARGET_SELECTION" != production && ( -z "$TOKYO_RUNNER" || -z "$TOKYO_ROLE" ) ]]; then
             echo "Tokyo requires an approved fixed-egress runner and Lightsail role." >&2
@@ -88,7 +88,7 @@ jobs:
         with:
           version: 3.4.11
       - name: Validate exact CI and stream the approved image on the server
-        if: matrix.site == 'production' && inputs.mode != 'readback'
+        if: matrix.site == 'production' && inputs.mode != 'readback' && inputs.original_publish_run == ''
         env:
           GH_TOKEN: ${{ github.token }}
           APPROVED_SHA: ${{ inputs.sha }}
@@ -105,16 +105,16 @@ jobs:
         if: matrix.site == 'production' && inputs.mode != 'doctor' && inputs.original_publish_run == ''
         run: node scripts/cloud-readback.mjs
       - name: Obtain temporary Tokyo deployment identity
-        if: matrix.site == 'tokyo-public'
+        if: matrix.site == 'tokyo-public' && inputs.original_publish_run == ''
         uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708
         with:
           role-to-assume: ${{ vars.TOKYO_LIGHTSAIL_ROLE_ARN }}
           aws-region: ap-northeast-1
       - name: Authenticate the Tokyo server
-        if: matrix.site == 'tokyo-public'
+        if: matrix.site == 'tokyo-public' && inputs.original_publish_run == ''
         run: python3 scripts/lightsail-session.py
       - name: Check Tokyo or deploy the approved image
-        if: matrix.site == 'tokyo-public' && inputs.mode != 'readback'
+        if: matrix.site == 'tokyo-public' && inputs.mode != 'readback' && inputs.original_publish_run == ''
         run: |
           if [[ "$PUBLISH_MODE" == doctor ]]; then
             node scripts/release.mjs --environment tokyo-public --doctor
@@ -122,7 +122,7 @@ jobs:
             node scripts/publish.mjs --environment tokyo-public --sha "$APPROVED_SHA"
           fi
       - name: Independently verify Tokyo
-        if: matrix.site == 'tokyo-public' && inputs.mode != 'doctor'
+        if: matrix.site == 'tokyo-public' && inputs.mode != 'doctor' && inputs.original_publish_run == ''
         run: node scripts/production-readback.mjs --environment tokyo-public --sha "$APPROVED_SHA"
       - name: Preserve evidence for the selected environment
         if: always()
