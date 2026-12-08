@@ -1670,13 +1670,20 @@ export async function startServer(options = {}) {
         json(request, response, 404, { error: 'NOT_FOUND' });
         return;
       }
+      let bytes;
       try {
         const info = await stat(target);
         if (info.isDirectory()) target = path.join(target, 'index.html');
-      } catch {
+        bytes = await readFile(target);
+      } catch (error) {
+        if (!['ENOENT', 'ENOTDIR'].includes(error.code)) throw error;
+        if (/^\/(assets|space-avatars)(?:\/|$)/.test(pathname) || path.extname(pathname)) {
+          json(request, response, 404, { error: 'NOT_FOUND' });
+          return;
+        }
         target = path.join(staticDir, 'index.html');
+        bytes = await readFile(target);
       }
-      const bytes = await readFile(target);
       const isApp = target === path.join(staticDir, 'index.html');
       applySecurityHeaders(request, response, isApp ? publicPixel?.collector : null, isApp,
         target === path.join(staticDir, 'sw.js'), isApp && Boolean(lookupXPost || lookupYouTube));

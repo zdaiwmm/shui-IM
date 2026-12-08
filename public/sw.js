@@ -16,8 +16,21 @@ function isCacheableAsset(url) {
   );
 }
 
+function validShellResponse(response, expectHtml) {
+  const mime = (response.headers.get('content-type') ?? '').split(';', 1)[0].trim().toLowerCase();
+  return response.ok && !response.redirected && (mime === 'text/html') === expectHtml;
+}
+
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)));
+  event.waitUntil((async () => {
+    const entries = await Promise.all(SHELL.map(async path => {
+      const response = await fetch(path);
+      if (!validShellResponse(response, path === '/')) throw new Error('Invalid offline shell response');
+      return [path, response];
+    }));
+    const cache = await caches.open(CACHE);
+    await Promise.all(entries.map(([path, response]) => cache.put(path, response)));
+  })());
   self.skipWaiting();
 });
 
@@ -46,11 +59,13 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (event.request.mode === 'navigate') {
+    // Direct navigation to an asset must preserve its HTTP status and MIME type.
+    if (isCacheableAsset(requestUrl) ||
+        (requestUrl.pathname !== '/index.html' && /\.[^/]+$/.test(requestUrl.pathname))) return;
     event.respondWith((async () => {
       try {
         const response = await fetch(event.request);
-        const isHtml = /^text\/html(?:;|$)/i.test(response.headers.get('content-type') ?? '');
-        if (response.ok && isHtml && !response.redirected) {
+        if (validShellResponse(response, true)) {
           const copy = response.clone();
           event.waitUntil(caches.open(CACHE).then((cache) => cache.put('/', copy)).catch(() => {}));
           return response;
@@ -68,7 +83,7 @@ self.addEventListener('fetch', (event) => {
   if (!isCacheableAsset(requestUrl)) return;
   event.respondWith(
     caches.match(event.request).then((cached) => cached || fetch(event.request).then((response) => {
-      if (response.ok) {
+      if (validShellResponse(response, false)) {
         const copy = response.clone();
         event.waitUntil(caches.open(CACHE).then((cache) => cache.put(event.request, copy)).catch(() => {}));
       }
