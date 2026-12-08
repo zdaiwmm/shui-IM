@@ -182,7 +182,11 @@ try {
     await page.keyboard.press('Escape');await page.locator('.reader-directory-sheet').waitFor({state:'detached'});
     assert.equal(await page.locator('.reader-epub script, .reader-epub iframe, .reader-epub style, .reader-epub [onclick], .reader-epub [id]').count(), 0);
     assert.equal(await page.evaluate(() => window.readerExecuted), undefined);
-    await page.locator('.reader-epub img').evaluate(image => image.decode());
+    const illustration = page.locator('.reader-epub img');
+    assert.equal(await illustration.count(), 1);
+    assert.match(await illustration.getAttribute('src'), /^blob:/);
+    assert.equal(await illustration.getAttribute('data-epub-src'), null);
+    await illustration.evaluate(image => image.decode());
     if(!epub2)await auditP1Surface(page,'epub-reader','.document-reader');
     assert(await page.locator('.reader-epub img').evaluate(image => image.naturalWidth > 0));
     if (screenshotDirectory && !epub2) {

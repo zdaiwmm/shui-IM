@@ -119,8 +119,16 @@ export class EpubReader {
     const doc = xml(await this.read(chapter.path));
     const body = doc.getElementsByTagNameNS('*', 'body')[0];
     if (!body) throw new Error('MISSING_BODY');
+    // Keep book references inert when DOMPurify imports the XML into HTML.
+    for (const image of body.getElementsByTagNameNS('*', 'img')) {
+      const reference = localReference(image.getAttribute('src') ?? '', chapter.path);
+      image.removeAttribute('src');
+      image.removeAttribute('srcset');
+      image.removeAttribute('data-epub-src');
+      if (reference && this.images.has(reference.path)) image.setAttribute('data-epub-src', reference.path);
+    }
     const fragment = DOMPurify.sanitize(body, { ALLOWED_TAGS: ['body', ...tags],
-      ALLOWED_ATTR: ['id', 'href', 'src', 'alt', 'title', 'colspan', 'rowspan', 'lang', 'dir'],
+      ALLOWED_ATTR: ['id', 'href', 'data-epub-src', 'alt', 'title', 'colspan', 'rowspan', 'lang', 'dir'],
       ALLOW_DATA_ATTR: false, ALLOW_ARIA_ATTR: false, RETURN_DOM_FRAGMENT: true });
     if (!fragment) throw new Error('INVALID_EPUB');
     return fragment;
@@ -148,8 +156,8 @@ export class EpubReader {
     }
     let imageBytes = 0;
     for (const image of body.querySelectorAll('img')) {
-      const path = localReference(image.getAttribute('src') ?? '', base)?.path;
-      image.removeAttribute('src');
+      const path = image.getAttribute('data-epub-src');
+      image.removeAttribute('data-epub-src');
       if (!path || !this.images.has(path)) { image.remove(); continue; }
       const bytes = await this.read(path, 8 * 1024 * 1024);
       if (!current()) return;
