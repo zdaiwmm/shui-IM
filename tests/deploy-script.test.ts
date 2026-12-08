@@ -145,7 +145,7 @@ describe('production deployment rollback safety contract', () => {
     expect(retiredOrigin).not.toContain('proxy_pass');
     expect(nginx).not.toContain('Access-Control-Allow-Origin');
     expect(nginx).toContain('location = /api/health');
-    expect(nginx.match(/if \(-f \/var\/lib\/quiet-room-deploy\/maintenance\) \{ return 503; \}/g)).toHaveLength(3);
+    expect(nginx.match(/if \(-f \/var\/lib\/quiet-room-deploy\/maintenance\) \{ return 503; \}/g)).toHaveLength(5);
     expect(nginx).toContain('limit_conn quiet_room_connections 32;');
 
     expect(bootstrap).toContain('server_name ai.shui.click;');
