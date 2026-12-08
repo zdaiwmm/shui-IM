@@ -1,8 +1,12 @@
 # Quiet Room 当前状态
 
-## 主站 2026.12.03.1 已切换，备份健康阻塞完整回读（2026-12-03）
+## 主站 2026.12.08.2 已切换，备份健康待恢复（2026-12-08）
 
-`ai.shui.click` 已运行 `2b32ce98537f7d1d95c36ed022820b8f109d2bbe`。链接视频传输失败可重试或取消。固定入口取得 `DEPLOY_VERIFIED`，独立回读确认应用健康及维护门解除，备份探针为 unhealthy。公开版本、数据库、存储与新建 WebSocket 已另行验证。恢复 Mac 备份及其校验回执后需对同一提交再做独立回读。物理 iPhone 验收待完成。[发布与回读记录](../../RELEASING.md#release-stuck-link-transfer-20261203)
+`ai.shui.click` 运行 `3d540b3b196e4d664e021bb203c0bae219cd0b03`。独立回读确认应用镜像匹配、应用健康、维护门已解除。公网版本、HTTPS、数据库、存储和新建 WebSocket 单独验过。备份容器运行中，探针为 unhealthy；12 月 8 日 19:08:37 未取得完整 `READBACK_OK`。Mac 的维护 SSH 连接超时，最近已校验快照仍为 11 月 20 日。恢复通路和备份后仅重做同 SHA 回读。[本批发布记录](../../RELEASING.md#release-main-audit-20261208) · [独立回读](https://github.com/zdaiwmm/shui-IM/actions/runs/48046025400)
+
+## 此前主站 2026.12.03.1 的发布与回读（2026-12-03）
+
+`ai.shui.click` 已运行 `2b32ce98537f7d1d95c36ed022820b8f109d2bbe`。链接视频传输失败可重试或取消。固定入口取得 `DEPLOY_VERIFIED`，独立回读确认应用健康及维护门解除，备份探针为 unhealthy。公开版本、数据库、存储与新建 WebSocket 已另行验证。该版在 12 月 8 日被新版替代前始终缺少成功回读。物理 iPhone 验收待完成。[发布与回读记录](../../RELEASING.md#release-stuck-link-transfer-20261203)
 
 ## 家庭站 2026.11.24.1 与运营后台已回读（2026-11-24）
 
