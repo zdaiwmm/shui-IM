@@ -172,7 +172,7 @@ try {
   assert.equal(await page.locator('#history-restore-now').count(), 0, 'file selection must go straight to code validation');
   await page.locator('#local-restore-code').fill('invalid-code');
   await page.locator('.backup-code-page [type=submit]').click();
-  await page.getByText(/恢复码格式不正确/).waitFor();
+  await page.locator('.form-error[role="alert"]').filter({ hasText: /恢复码格式不正确/ }).waitFor();
   await page.locator('#local-restore-code').fill(await page.evaluate(() => window.fixtureApp.session.vault.backup.code));
   await page.locator('.backup-code-page [type=submit]').click();
   await page.locator('#history-restore-now').waitFor();
