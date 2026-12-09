@@ -1,0 +1,25 @@
+@import "./upstream/utilities.css";
+
+#app .gallery-header > .gallery-tabs[data-gallery-glass] { display:block; padding:0; }
+#app .gallery-tabs[data-gallery-glass]::before, #app .gallery-tabs[data-gallery-glass]::after { display:none; }
+#app .gallery-tabs .qr-gallery-track { display:flex; gap:0; width:100%; height:44px; padding:4px; border-radius:22px; background:var(--surface); }
+#app .qr-gallery-track > .gallery-tab {
+  position:relative; margin:0; flex:1 1 0; min-width:0; min-height:36px; height:36px; padding:0; border:0;
+  border-radius:18px; background:transparent; box-shadow:none; overflow:visible; color:var(--ink-muted); gap:3px; font:inherit; font-size:.9rem; font-weight:600;
+}
+#app .qr-gallery-track > .gallery-tab[aria-selected=true] { color:var(--ink); }
+#app .qr-gallery-track > .gallery-tab::after { content:''; position:absolute; inset:-4px 0; }
+#app .qr-gallery-track > .gallery-tab > span:not([data-glass-highlight]) { position:relative; z-index:1; display:inline-flex; align-items:center; gap:3px; }
+#app .qr-gallery-track .qr-gallery-highlight { position:absolute; inset:0; border-radius:inherit; background:var(--paper-pure); box-shadow:0 1px 3px #0001; }
+#app .qr-gallery-track[data-glass-moving] .qr-gallery-highlight { opacity:0; }
+.qr-gallery-action { width:44px; height:44px; min-width:44px; padding:0; display:inline-flex; align-items:center; justify-content:center; border-radius:50%; }
+.qr-gallery-menu { z-index:100; }
+.qr-gallery-menu [role="menuitem"] { min-height:44px; }
+.qr-gallery-menu[data-glass-popup][data-glass-off] { background:var(--surface-raised); color:var(--ink); border-color:var(--line); -webkit-backdrop-filter:none; backdrop-filter:none; }
+@media (forced-colors: active), (prefers-reduced-transparency: reduce) {
+  [data-gallery-glass] canvas { visibility:hidden; }
+  #app .qr-gallery-track[data-glass-moving] .qr-gallery-highlight { opacity:1; }
+  [data-gallery-glass] button, .qr-gallery-menu[data-glass-popup] { background:var(--surface)!important; color:var(--ink)!important; }
+}
+
+#app .qr-gallery-track .gallery-tab-count[hidden] { display:none; }

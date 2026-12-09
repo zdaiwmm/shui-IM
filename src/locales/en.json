@@ -3236,5 +3236,6 @@
   "仅下载会撤回所选视频的原待发任务。": "Downloading only will cancel the queued sends for the selected videos.",
   "保留原待发": "Keep queued sends",
   "链接视频恢复失败，请重试": "Could not resume the linked videos. Try again.",
-  "附件传输已暂停，可重新解锁后继续": "Attachment transfer paused. Unlock again to resume."
+  "附件传输已暂停，可重新解锁后继续": "Attachment transfer paused. Unlock again to resume.",
+  "已置顶": "Pinned"
 }

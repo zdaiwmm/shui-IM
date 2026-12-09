@@ -236,7 +236,7 @@ try {
   const assertGalleryTab = async (selected, { images, files, focused = false } = {}) => {
     await page.locator(`#gallery-grid[aria-labelledby="gallery-tab-${selected}"]`).waitFor();
     const state = await page.evaluate(() => ({
-      tabs: [...document.querySelectorAll('[role="tab"]')].map(tab => ({
+      tabs: [...document.querySelectorAll('.gallery-tabs [role="tablist"] [role="tab"]')].map(tab => ({
         id: tab.id, selected: tab.getAttribute('aria-selected'), tabIndex: tab.tabIndex,
         controls: tab.getAttribute('aria-controls'), focused: document.activeElement === tab,
       })),
@@ -336,13 +336,22 @@ try {
     return { originalBlobReused: true, queuedExactlyOnce: true, resumePlanCleared: true };
   });
 
+  const openPicker = async destination => {
+    await page.evaluate(destination => window.fileFlow.fresh(destination), destination);
+    if (destination === 'gallery') {
+      await page.locator('#open-gallery-image-picker').click();
+      await page.getByRole('menuitem', { name: '文件', exact: true }).click();
+    } else {
+      await page.locator('#open-file-picker').evaluate(trigger => trigger.click());
+    }
+  };
+
   results.pickerLifecycle = [];
   for (const destination of ['chat', 'gallery']) {
     for (const order of ['focus-before-change', 'change-before-focus']) {
+      await openPicker(destination);
       await page.evaluate(({ destination, order }) => {
         const f = window.fileFlow;
-        f.fresh(destination);
-        f.root.querySelector(destination === 'gallery' ? '#open-gallery-image-picker' : '#open-file-picker').click();
         const input = f.app.imagePickerInput;
         f.blur();
         f.check(!f.app.privacyCovered && input.isConnected && input.hidden, 'Owned foreground picker blur locked or detached its selection input');
@@ -370,10 +379,9 @@ try {
         return { lateSelectionIgnored: true, mustReselect: true };
       });
 
+      await openPicker(destination);
       await page.evaluate(({ destination, order }) => {
         const f = window.fileFlow;
-        f.fresh(destination);
-        f.root.querySelector(destination === 'gallery' ? '#open-gallery-image-picker' : '#open-file-picker').click();
         const input = f.app.imagePickerInput;
         f.blur();
         const transfer = new DataTransfer();

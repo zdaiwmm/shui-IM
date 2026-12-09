@@ -101,6 +101,7 @@ export const browserGroups = Object.freeze({
     'tests/admin-collection-ui.e2e.mjs',
     'tests/chat-image-privacy.e2e.mjs',
     'tests/gallery-loading.e2e.mjs',
+    'tests/gallery-glass.e2e.mjs',
     'tests/photo-details.e2e.mjs',
     'tests/video-flow.e2e.mjs',
     'tests/video-upload.e2e.mjs',

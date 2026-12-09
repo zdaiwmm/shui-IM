@@ -3223,5 +3223,6 @@
   "仅下载会撤回所选视频的原待发任务。": "Solo descargar cancelará los envíos pendientes de los vídeos seleccionados.",
   "保留原待发": "Mantener los envíos pendientes",
   "链接视频恢复失败，请重试": "No se pudieron reanudar los vídeos del enlace. Inténtalo de nuevo.",
-  "附件传输已暂停，可重新解锁后继续": "Transferencia de adjuntos en pausa. Desbloquea de nuevo para continuar."
+  "附件传输已暂停，可重新解锁后继续": "Transferencia de adjuntos en pausa. Desbloquea de nuevo para continuar.",
+  "已置顶": "Fijados"
 }

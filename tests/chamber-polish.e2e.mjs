@@ -67,6 +67,20 @@ try {
  assert.equal(await password.evaluate(n=>getComputedStyle(n).backgroundColor==='rgba(0, 0, 0, 0)'),false);assert.notEqual(await password.evaluate(n=>getComputedStyle(n).backgroundColor),await page.locator('.archive-password-form').evaluate(n=>getComputedStyle(n).backgroundColor));await capture('change-password');
  assert.match(await page.locator('link[rel=icon][type="image/svg+xml"]').getAttribute('href'),/favicon\.svg\?v=/);
  await page.evaluate(()=>app.renderGallery());await page.locator('.gallery-tabs').waitFor();
- for(const id of ['images','files']){await page.locator(`#gallery-tab-${id}`).click();await page.evaluate(async()=>{await Promise.allSettled(document.getAnimations().filter(a=>a.effect?.getTiming().iterations!==Infinity).map(a=>a.finished));});const g=await page.locator('.gallery-tabs').evaluate(n=>{const s=getComputedStyle(n,'::before'),r=n.getBoundingClientRect(),t=new DOMMatrix(s.transform==='none'?undefined:s.transform).m41,left=parseFloat(s.left)+t,width=parseFloat(s.width),button=n.querySelector('[aria-selected=true]').getBoundingClientRect();return {left,right:r.width-left-width,top:parseFloat(s.top),bottom:parseFloat(s.bottom),center:left+width/2-(button.left-r.left+button.width/2),selected:n.dataset.activeTab};});assert.ok(g.top===4&&g.bottom===4&&Math.abs(g.center)<1,JSON.stringify(g));assert.ok((id==='images'?g.left:g.right)===4,JSON.stringify(g));}await capture('safe-tabs');
+ for (const id of ['images', 'files']) {
+   await page.locator(`#gallery-tab-${id}`).click();
+   const chosen = page.locator(`#gallery-tab-${id}[aria-selected="true"]`);
+   const highlight = chosen.locator('[data-glass-highlight]');
+   await highlight.waitFor({state:'attached'});
+   const [track, button, pill] = await Promise.all([
+     page.locator('.gallery-tabs').boundingBox(), chosen.boundingBox(), highlight.boundingBox(),
+   ]);
+   assert.ok(track && button && pill);
+   const outerInset = id === 'images' ? pill.x - track.x : track.x + track.width - pill.x - pill.width;
+   assert.ok(Math.abs(outerInset - 4) < 1, JSON.stringify({id, track, pill}));
+   assert.ok(Math.abs(pill.y - track.y - 4) < 1 && Math.abs(track.y + track.height - pill.y - pill.height - 4) < 1);
+   assert.ok(Math.abs(pill.x + pill.width/2 - button.x - button.width/2) < 1);
+ }
+ await capture('safe-tabs');
  assert.deepEqual(errors,[]);console.log('Chamber polish passed: actual creation gate, stable copied link, brief toast, aligned themed headings, separate device/credential/restore routes, PNG integrity and legacy compatibility.');
 }catch(cause){console.error('COMPONENT_FAILURE_STATE',await debugPage?.locator('body').innerText());throw cause;}finally{await browser?.close();await vite?.close();await backend?.close();await rm(dataDir,{recursive:true,force:true});}

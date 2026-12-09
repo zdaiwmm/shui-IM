@@ -519,7 +519,7 @@ try {
   await page.evaluate(() => { window.videoFlow.app.messages.clear(); });
   await page.locator('#open-gallery').click();
   await page.waitForFunction(() => document.querySelectorAll('.gallery-tile').length === 3 && [...document.querySelectorAll('.gallery-tile img')].every(image => image.complete && image.naturalWidth > 0) && document.querySelectorAll('.gallery-tile img').length === 3);
-  assert.equal((await page.locator('#gallery-tab-images > span').first().textContent()).trim(), '相册', 'The safe media category was not renamed to 相册');
+  assert.match((await page.locator('#gallery-tab-images').innerText()).trim(), /^相册/, 'The safe media category was not renamed to 相册');
   assert.equal(await page.locator('[data-gallery-count="images"]').textContent(), '3', 'Album did not count both photos and videos');
   assert.equal(await page.locator('.gallery-tile .video-play').count(), 2, 'Chat videos or gallery-only videos are missing from the album');
   assert.equal(await page.locator('.gallery-file').count(), 0, 'File cards appeared on the album tab');

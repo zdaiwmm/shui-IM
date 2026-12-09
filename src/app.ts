@@ -204,6 +204,8 @@ import {
 } from './lib/invite-link';
 import { resizeComposerOnInput, shouldClearSentReply } from './lib/chat-composer-render';
 import { syncChatBubbleGradient } from './lib/chat-bubble-gradient';
+import { mountGalleryAction, mountGalleryButton, mountGalleryTabs, mountGalleryUpload } from './gallery-glass/controls';
+import { createSafeGalleryLayout } from './lib/safe-gallery-layout';
 import { createTimelineDateAppender } from './lib/chat-timeline-days';
 import { messageTimeLabel as timeLabel } from './lib/message-date';
 import { VoicePlayback, VoicePlayer } from './lib/voice-player';
@@ -650,6 +652,23 @@ export class QuietRoomApp {
   private chatViewportMotion: ReturnType<typeof createChatViewportMotion> | null = null;
   private chatKeyboardGesture: ReturnType<typeof bindChatKeyboardGesture> | null = null;
   private galleryViewportHeader: HTMLElement | null = null;
+  private galleryGlassTabs?: ReturnType<typeof mountGalleryTabs>;
+  private galleryGlassSelect?: (tab: GalleryTab) => void;
+  private galleryGlassToolbar: { dispose(): void }[] = [];
+  private galleryShellObserver?: MutationObserver;
+
+  private disposeGalleryToolbar(): void {
+    this.galleryGlassToolbar.splice(0).forEach(control => control.dispose());
+  }
+
+  private disposeGalleryGlass(): void {
+    this.galleryShellObserver?.disconnect();
+    this.galleryShellObserver = undefined;
+    this.disposeGalleryToolbar();
+    this.galleryGlassTabs?.dispose();
+    this.galleryGlassTabs = undefined;
+    this.galleryGlassSelect = undefined;
+  }
   private syncViewport: () => void = () => {};
   private trackChatViewport: (follow?: boolean) => void = () => {};
   private syncChatLayout: (position?: boolean) => void = () => {};
@@ -7643,6 +7662,7 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
     this.closeMemePicker();
     this.presenceCircuit?.destroy();
     this.presenceCircuit = null;
+    this.disposeGalleryGlass();
     if (this.galleryMode === 'favorites') this.galleryKnownCounts = {};
     this.galleryMode = 'safe';
     this.galleryRevealedAssets.clear();
@@ -11093,8 +11113,9 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
     input: HTMLInputElement | null,
     destination: 'chat' | 'gallery',
     trigger?: HTMLButtonElement | null,
-  ): void {
+  ): ((accept?: string) => void) | undefined {
     if (!input) return;
+    const owner = input.parentElement;
     let currentInput = input;
     const configure = (candidate: HTMLInputElement) => {
       if (this.session) {
@@ -11115,26 +11136,29 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
       candidate.addEventListener('change', (event) => void this.handleSendImage(event, destination));
     };
     configure(currentInput);
+    const open = (accept?: string) => {
+      if (!owner?.isConnected || currentInput.disabled || this.privacyCovered || this.imageBatchUploading) return;
+      // One DOM input owns exactly one native chooser invocation. Removing a
+      // stranded owner can then never let its late change/cancel event act on
+      // a later invocation launched from the same still-mounted trigger.
+      const nextInput = currentInput.cloneNode(false) as HTMLInputElement;
+      nextInput.value = '';
+      if (currentInput.isConnected) currentInput.replaceWith(nextInput);
+      else owner.append(nextInput);
+      if (accept !== undefined) nextInput.accept = accept;
+      currentInput = nextInput;
+      configure(currentInput);
+      if (!this.beginImagePicker(currentInput, destination === 'chat' && this.keepComposerKeyboard)) return;
+      currentInput.click();
+    };
     if (trigger) {
       trigger.addEventListener('pointerdown', (event) => {
         const textarea = this.root.querySelector<HTMLTextAreaElement>('#message-input');
         if (destination === 'chat' && textarea) this.retainComposerKeyboard(event, textarea);
       });
-      trigger.addEventListener('click', () => {
-        if (currentInput.disabled) return;
-        // One DOM input owns exactly one native chooser invocation. Removing a
-        // stranded owner can then never let its late change/cancel event act on
-        // a later invocation launched from the same still-mounted trigger.
-        const nextInput = currentInput.cloneNode(false) as HTMLInputElement;
-        nextInput.value = '';
-        if (currentInput.isConnected) currentInput.replaceWith(nextInput);
-        else trigger.parentElement?.append(nextInput);
-        currentInput = nextInput;
-        configure(currentInput);
-        if (!this.beginImagePicker(currentInput, destination === 'chat' && this.keepComposerKeyboard)) return;
-        currentInput.click();
-      });
+      trigger.addEventListener('click', () => open());
     }
+    return open;
   }
 
   private async handleSendImage(event: Event, destination: 'chat' | 'gallery'): Promise<void> {
@@ -16393,6 +16417,10 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
     const stage = viewer.querySelector<HTMLElement>('.viewer-stage')!;
     const previous = viewer.querySelector<HTMLButtonElement>('.viewer-previous')!;
     const next = viewer.querySelector<HTMLButtonElement>('.viewer-next')!;
+    if (allowPhotoDetails) {
+      const glass = [viewer.querySelector<HTMLButtonElement>('[data-viewer-close]')!, previous, next].map(button => mountGalleryButton(button));
+      workAbort.signal.addEventListener('abort', () => glass.forEach(control => control.dispose()), { once: true });
+    }
     let activeLayer: HTMLElement | null = null;
     let activeMotion: ImageMotion | null = null;
     const motionButton = viewer.querySelector<HTMLButtonElement>('[data-viewer-motion]')!;
@@ -17561,13 +17589,16 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
     const curationRecords = favorites ? [] : this.uiPreferences.galleryCuration ?? [];
     // Safe is an independent media projection. Chat tombstones affect the
     // conversation only and must not remove the corresponding Safe asset.
+    const pinned = new Set(curationRecords.filter(record => record.pinnedAt != null).map(galleryCurationKey));
     const deletedForEveryone = favorites ? this.messageDeletions() : new Map();
     if (favorites) for (const id of deletedForEveryone.keys()) this.removeDeletedGalleryKnownCount(id);
     this.galleryObserver?.disconnect();
     this.galleryObserver = null;
     // Keep the segment control mounted across category changes so its capsule
     // can finish one continuous translation without a header layout reset.
-    const retainedShell = this.root.querySelector<HTMLElement>(':scope > .gallery-shell');
+    const retainedShell = this.root.querySelector<HTMLElement>(`:scope > .gallery-shell[data-gallery-mode="${this.galleryMode}"]`);
+    if (!retainedShell) this.disposeGalleryGlass();
+    else this.disposeGalleryToolbar();
     const retainedHeader = retainedShell?.querySelector<HTMLElement>('.gallery-header');
     const retainedTabs = retainedHeader?.querySelector<HTMLElement>('.gallery-tabs');
     retainedTabs?.remove();
@@ -17575,13 +17606,12 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
     template.innerHTML = uiTemplate`
       <section class="gallery-shell" data-gallery-mode="${this.galleryMode}" aria-label="${surfaceName}">
         <header class="subpage-header gallery-header" aria-label="${surfaceName}操作">
-          <button class="icon-button" id="gallery-back" type="button" aria-label="返回聊天">${icons.back}</button>
+          ${favorites ? uiTemplate`<button class="icon-button" id="gallery-back" type="button" aria-label="返回聊天">${icons.back}</button>` : '<div class="safe-back-slot"></div>'}
           <div class="gallery-tabs" role="tablist" aria-label="${surfaceName}分类" data-active-tab="${tab}">
             <button class="gallery-tab" id="gallery-tab-images" type="button" role="tab" aria-controls="gallery-grid" aria-selected="${!filesTab}" tabindex="${filesTab ? -1 : 0}"><span>相册</span><span class="gallery-tab-count" aria-hidden="true" data-gallery-count="images" hidden></span></button>
             <button class="gallery-tab" id="gallery-tab-files" type="button" role="tab" aria-controls="gallery-grid" aria-selected="${filesTab}" tabindex="${filesTab ? 0 : -1}"><span>文件</span><span class="gallery-tab-count" aria-hidden="true" data-gallery-count="files" hidden></span></button>
           </div>
           <nav class="gallery-header-actions" aria-label="${surfaceName}操作">
-            ${favorites ? '' : uiTemplate`<button class="icon-button gallery-upload-button${cryptoReady ? '' : ' is-disabled'}" id="open-gallery-image-picker" type="button" aria-label="上传照片、视频或文件到保险箱" title="上传照片、视频或文件到保险箱" ${cryptoReady ? '' : 'disabled'}>${icons.upload}</button>`}
           </nav>
           ${favorites ? '' : `<input id="gallery-image-input" type="file" multiple ${cryptoReady ? '' : 'disabled'} hidden />`}
         </header>
@@ -17606,10 +17636,23 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
     }
     this.mountGalleryViewport();
     this.videoDownloads?.refresh();
-    this.desktopWorkspace.sync();
     const tabs = this.root.querySelector<HTMLElement>('.gallery-tabs')!;
+    if (!favorites) {
+      if (!this.galleryGlassTabs) {
+        tabs.removeAttribute('role');
+        tabs.removeAttribute('aria-label');
+        this.galleryGlassTabs = mountGalleryTabs(tabs, tab, {
+          images: uiLiteral('相册'), files: uiLiteral('文件'), group: uiTemplate`${surfaceName}分类`,
+        }, value => this.galleryGlassSelect?.(value));
+        const shell = tabs.closest('.gallery-shell')!;
+        this.galleryShellObserver = new MutationObserver(() => {
+          if (!this.root.contains(shell)) this.disposeGalleryGlass();
+        });
+        this.galleryShellObserver.observe(this.root, { childList: true });
+      } else this.galleryGlassTabs.update(tab);
+    }
     tabs.dataset.activeTab = tab;
-    for (const kind of ['images', 'files'] as const) {
+    if (favorites) for (const kind of ['images', 'files'] as const) {
       const button = tabs.querySelector<HTMLButtonElement>(`#gallery-tab-${kind}`)!;
       button.setAttribute('aria-selected', String(kind === tab));
       button.tabIndex = kind === tab ? 0 : -1;
@@ -17618,13 +17661,38 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
       // switching until the current upload finishes.
       button.disabled = false;
     }
-    this.root.querySelector('#gallery-back')?.addEventListener('click', () => {cancelSwitch?.();switchAnimation?.cancel();this.transitionPage('backward', () => this.renderChat());});
-    this.mountImagePicker(
-      this.root.querySelector<HTMLInputElement>('#gallery-image-input'),
-      'gallery',
-      this.root.querySelector<HTMLButtonElement>('#open-gallery-image-picker'),
-    );
+    const back = () => {
+      cancelSwitch?.();
+      switchAnimation?.cancel();
+      this.transitionPage('backward', () => this.renderChat());
+    };
+    if (favorites) this.root.querySelector('#gallery-back')?.addEventListener('click', back);
+    else {
+      const picker = this.mountImagePicker(this.root.querySelector<HTMLInputElement>('#gallery-image-input'), 'gallery');
+      this.galleryGlassToolbar.push(
+        mountGalleryAction(this.root.querySelector<HTMLElement>('.safe-back-slot')!, {
+          id: 'gallery-back', label: uiLiteral('返回聊天'), icon: 'back', onClick: back,
+        }),
+        mountGalleryUpload(this.root.querySelector<HTMLElement>('.gallery-header-actions')!, {
+          disabled: !cryptoReady, label: uiLiteral('上传照片、视频或文件到保险箱'), mediaLabel: uiLiteral('照片和视频'), fileLabel: uiLiteral('文件'),
+          onMedia: () => picker?.('image/*,video/*'), onFile: () => picker?.(''),
+        }),
+      );
+    }
+    this.desktopWorkspace.sync();
     const grid = this.root.querySelector<HTMLElement>('#gallery-grid')!;
+    const layout = favorites ? null : createSafeGalleryLayout(grid, !filesTab);
+    if (layout) {
+      const heading = document.createElement('div');
+      heading.className = 'safe-collection-heading';
+      heading.hidden = true;
+      const title = document.createElement('h1');
+      title.textContent = filesTab ? uiLiteral('文件') : uiLiteral('相册');
+      const total = document.createElement('span');
+      total.dataset.safeTotal = tab;
+      heading.append(title, total);
+      grid.append(heading);
+    }
     if (retainedTabs) grid.style.animation = 'none';
     if (favorites && knownCount.complete && knownCount.keys.size === 0) {
       const empty = document.createElement('p'); empty.className = 'gallery-empty'; empty.textContent = uiLiteral('暂无收藏'); grid.append(empty);
@@ -17640,6 +17708,7 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
         tile.addEventListener('click', updateVisibilityButton);
         const cell = document.createElement('div');
         cell.className = 'gallery-local-video-cell';
+        layout?.register(cell, new Date(item.created).toISOString(), false);
         const more = document.createElement('button');
         more.type = 'button';
         more.className = 'link-video-more';
@@ -17649,7 +17718,9 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
         cell.append(tile, more);
         return cell;
       });
-      grid.prepend(...nodes);
+      const title = grid.querySelector('.safe-collection-heading');
+      if (title) title.after(...nodes); else grid.prepend(...nodes);
+      layout?.refresh();
       if(nodes.length)grid.querySelector('.gallery-empty')?.remove();
       updateCounts(); updateVisibilityButton();
     }).catch(()=>{if(grid.isConnected&&!signal.aborted)this.showNotice(uiLiteral('无法读取本机视频'),'error')});
@@ -17669,6 +17740,10 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
           : uiTemplate`已加载 ${value}${kind === 'images' ? uiLiteral(' 项照片和视频') : uiLiteral(' 个文件')}${count.complete ? '' : uiLiteral('，还有更早记录待加载')}`;
         button.setAttribute('aria-label', `${categoryName}，${description}`);
         button.title = description;
+        if (kind === tab) {
+          const total = grid.querySelector<HTMLElement>('[data-safe-total]');
+          if (total) total.textContent = `${label.textContent} ${kind === 'images' ? uiLiteral('项照片和视频') : uiLiteral('个文件')}`;
+        }
       }
     };
     updateCounts();
@@ -17729,7 +17804,8 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
       if (!this.isRuntimeActive(epoch, session) || !grid.isConnected || this.imageBatchUploading) return;
       cancelSwitch?.();
       tabs.dataset.activeTab = next;
-      for (const kind of ['images', 'files'] as const) {
+      if (!favorites) this.galleryGlassTabs?.update(next);
+      if (favorites) for (const kind of ['images', 'files'] as const) {
         const button = tabs.querySelector<HTMLButtonElement>(`#gallery-tab-${kind}`)!;
         button.setAttribute('aria-selected', String(kind === next));
         button.tabIndex = kind === next ? 0 : -1;
@@ -17747,7 +17823,8 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
         cancelSwitch = afterMotion(grid, finish, 200);
       }
     };
-    for (const next of ['images', 'files'] as const) {
+    if (!favorites) this.galleryGlassSelect = switchTab;
+    if (favorites) for (const next of ['images', 'files'] as const) {
       const button = this.root.querySelector<HTMLButtonElement>(`#gallery-tab-${next}`)!;
       button.onclick = () => switchTab(next);
       button.onkeydown = event => {
@@ -17777,6 +17854,7 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
         for (const node of before.keys()) node.getAnimations().forEach(animation => animation.cancel());
         this.galleryObserver?.unobserve(source);
         source.remove();
+        layout?.refresh();
         assetKeys.delete(key);
         assets = assets.filter(asset => galleryCurationKey(asset) !== galleryCurationKey(target));
         imageButtons.delete(key);
@@ -17853,6 +17931,7 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
             if (Date.now() < this.suppressMediaClickUntil) return;
             this.openGalleryCurationActions(button, target, tab, key, fileManifest);
           });
+          layout?.register(button, message.payload.sentAt, pinned.has(galleryCurationKey(target)));
           fileButtons.set(key, button);
           grid.insertBefore(button, footer);
           continue;
@@ -17918,6 +17997,7 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
               assets.map(asset => ({ clientMsgId: asset.clientMsgId, assetIndex: asset.assetIndex, source: asset.source })), true,
             );
           }, action => removeGalleryAsset(button, target, key, action));
+          layout?.register(button, message.payload.sentAt, pinned.has(galleryCurationKey(target)));
           imageButtons.set(key, button);
           grid.insertBefore(button, footer);
         }
@@ -17941,6 +18021,7 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
       }
       updateCounts();
       updateVisibilityButton();
+      layout?.refresh();
       if (!filesTab) this.mountGalleryThumbnails(grid, assets);
     };
     addMessages([...this.pending.values()].sort((left, right) => right.acceptedAt.localeCompare(left.acceptedAt)));
@@ -18079,6 +18160,8 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
         const value = this.galleryKnownCounts[kind]!.keys.size;
         badge.hidden = false;
         badge.textContent = String(value);
+        const total = this.root.querySelector<HTMLElement>(`[data-safe-total="${kind}"]`);
+        if (total) total.textContent = `${value} ${kind === 'images' ? uiLiteral('项照片和视频') : uiLiteral('个文件')}`;
         const button = badge.closest<HTMLButtonElement>('.gallery-tab');
         button?.setAttribute('aria-label', uiTemplate`${kind === 'images' ? uiLiteral('相册') : uiLiteral('文件')}，已加载 ${value} 项`);
       }
@@ -18603,6 +18686,7 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
   }
 
   private cleanupRuntime(preserveFilePicker = false, preserveIdle = false, preserveCreation?:AbortController): void {
+    this.disposeGalleryGlass();
     this.composerLinkPreview?.destroy();this.composerLinkPreview=null;
     this.ownDeviceInvite=null;this.ownDeviceAdmissionPolling?.abort();this.archiveRepairPolling?.abort();
     document.title = 'Chamber';

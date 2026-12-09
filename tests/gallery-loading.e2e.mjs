@@ -136,6 +136,18 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('.gallery-tile[data-thumbnail-state="loaded"] img').length === 3);
   assert(await page.locator('.gallery-tile img').evaluateAll(images => images.every(image => image.complete && image.naturalWidth > 0 && getComputedStyle(image).filter.includes('blur('))), 'Decoded images did not retain their default concealment');
 
+  const composition = await page.locator('#gallery-grid').evaluate(grid => {
+    const items = [...grid.querySelectorAll('.gallery-tile')].map(tile => tile.getBoundingClientRect());
+    return {
+      days: grid.querySelectorAll('.safe-day-heading').length,
+      title: grid.querySelector('.safe-collection-heading h1')?.textContent,
+      leadWidth: items[0]?.width, nextWidth: items[1]?.width,
+    };
+  });
+  assert.equal(composition.days, 1, 'Items on one local date split into duplicate sections');
+  assert.equal(composition.title, '相册');
+  assert(composition.leadWidth > composition.nextWidth * 1.9, 'The dated media section lost its lead image');
+
   // Test entry before encrypted metadata can resolve, not only slow original downloads.
   await page.setViewportSize({ width:390, height:844 });
   await page.evaluate(async () => {

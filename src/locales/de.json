@@ -3223,5 +3223,6 @@
   "仅下载会撤回所选视频的原待发任务。": "Nur herunterladen bricht den ausstehenden Versand der ausgewählten Videos ab.",
   "保留原待发": "Ausstehenden Versand beibehalten",
   "链接视频恢复失败，请重试": "Die Videos aus dem Link konnten nicht fortgesetzt werden. Bitte erneut versuchen.",
-  "附件传输已暂停，可重新解锁后继续": "Anhangübertragung pausiert. Zum Fortsetzen erneut entsperren."
+  "附件传输已暂停，可重新解锁后继续": "Anhangübertragung pausiert. Zum Fortsetzen erneut entsperren.",
+  "已置顶": "Angeheftet"
 }

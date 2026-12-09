@@ -3223,5 +3223,6 @@
   "仅下载会撤回所选视频的原待发任务。": "Le téléchargement seul annulera les envois en attente des vidéos sélectionnées.",
   "保留原待发": "Conserver les envois en attente",
   "链接视频恢复失败，请重试": "Impossible de reprendre les vidéos du lien. Réessayez.",
-  "附件传输已暂停，可重新解锁后继续": "Transfert des pièces jointes en pause. Déverrouillez de nouveau pour continuer."
+  "附件传输已暂停，可重新解锁后继续": "Transfert des pièces jointes en pause. Déverrouillez de nouveau pour continuer.",
+  "已置顶": "Épinglés"
 }
