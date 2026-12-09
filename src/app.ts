@@ -1,4 +1,4 @@
-import { openLinkVideoSheet, localVideoTile } from './lib/link-video-sheet';
+import { openLinkVideoSheet, localVideoTile, setLocalVideoTileRevealed } from './lib/link-video-sheet';
 import { listLinkVideos, confirmLinkVideoShared, isLinkVideoSendConfirmed, type SavedLinkVideo,
   loadLocalXPreviews, saveLocalXPreview, LOCAL_X_PREVIEW_LIMIT } from './lib/vault';
 import { ComposerLinkPreview, renderPreviewCard, concealLinkPreviews, revealLinkPreviews, loadXPostPreview, loadYouTubePreview } from './lib/link-preview-ui';
@@ -82,7 +82,7 @@ import { createMediaPreview } from './lib/media-preview';
 import { MAX_VIDEO_BYTES, LARGE_VIDEO_CAPABILITY } from './lib/message-payload';
 import { isSelectedVideo } from './lib/video-media';
 import { shouldAutoDownloadVideo, videoDurationLabel } from './lib/video-download-policy';
-import { saveVideoDuration, loadVideoDuration, linkVideoSendId, deletePendingLinkDownload, listPendingLinkDownloads, listPendingLinkSends, setLinkVideoPendingSend } from './lib/vault';
+import { saveVideoDuration, loadVideoDuration, deletePendingLinkDownload, listPendingLinkDownloads, listPendingLinkSends, revokeLinkVideoPendingSend } from './lib/vault';
 import { prepareCipherTransfer, runCipherTransfer, findCipherTransfer, readCipherPart, stageCipherPart, discardCipherTransfer, cancelCipherTransfer, readCipherTransfer, listCipherTransfers, type CipherTransfer } from './lib/cipher-transfer';
 import { VIDEO_PREVIEW_CAPABILITY, createVideoMessagePreview, videoMessagePoster, type VideoMessagePreview } from './lib/video-message-preview';
 import { createAnimatedDisplayCopy } from './lib/display-copy';
@@ -183,7 +183,7 @@ import { releaseSystemMediaSession } from './lib/system-media-session';
 import { prepareImageMotion, type ImageMotion } from './lib/image-animation';
 import { createConcealedImage } from './lib/concealed-image';
 import { mountPhotoDetails } from './lib/photo-details';
-import { createElement, Check, Info, Pause, Play, Plus, Camera, Maximize, Volume2, VolumeX, Trash2, RotateCcw, RotateCw, Link, Star, KeyRound, LockKeyhole, FileText, Settings, TriangleAlert, Smartphone, Laptop, CircleAlert } from 'lucide';
+import { createElement, Check, Info, Pause, Play, Plus, Camera, Maximize, Volume2, VolumeX, Trash2, RotateCcw, RotateCw, Link, Star, KeyRound, LockKeyhole, FileText, Settings, TriangleAlert, Smartphone, Laptop, CircleAlert, MoreHorizontal } from 'lucide';
 import { isReadableChatMessage } from './lib/message-read';
 import { isChatMedia } from './lib/media-read';
 import { bindChatImageConcealGesture } from './lib/chat-image-conceal-gesture';
@@ -1335,8 +1335,8 @@ export class QuietRoomApp {
         return;
       }
       if (event.key !== 'Escape') return;
-      // The anchored confirmation owns Escape before the underlying viewer.
-      if (this.root.querySelector('.media-delete-confirm:not([hidden])')) return;
+      // Let the foreground dialog consume Escape before changing the underlying composer or viewer.
+      if (this.root.querySelector('.link-video-sheet, .media-delete-confirm:not([hidden])')) return;
       if (this.selectedMessageId) { event.preventDefault(); this.clearMessageTextSelection(); return; }
       if (this.voiceRecorder) {
         event.preventDefault();
@@ -1499,11 +1499,18 @@ export class QuietRoomApp {
     // public entry/authentication surfaces need this extra foreground sample;
     // chat retains its existing keyboard and reading-anchor ownership.
     if (!this.session && !this.browserProfile) this.syncViewport();
-    if (!this.deviceVerificationActive || document.hasFocus()) this.revealPrivacySurface();
+    if (!this.deviceVerificationActive || document.hasFocus()) {
+      this.revealPrivacySurface();
+      if (this.keepSessionWhenHidden()) this.resumePendingLinkVideos();
+    }
   }
 
   private showPrivacyCurtain(): void {
     this.videoDownloads?.dispose();
+    this.galleryRevealAll = false;
+    const localTiles = this.root.querySelectorAll<HTMLElement>('.link-video-tile');
+    for (const tile of localTiles) setLocalVideoTileRevealed(tile, false);
+    if (localTiles.length) this.root.querySelector('#gallery-grid')?.dispatchEvent(new Event('localvideoconcealed'));
     this.composerLinkPreview?.clear();
     this.cancelSentXPreviews();
     document.title = 'Chamber';
@@ -5181,6 +5188,16 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
     const activeRoles = new Set(session.vault.members.filter((member) => member.status !== 'pending' && member.status !== 'revoked').map((member) => member.role));
     // A compatibility backup entry still needs the normal authenticated runtime.
     // Returning to chat must keep a live connection and a working durable outbox.
+    const reportRecoveryFailure = (cause: unknown) => {
+      if (runtime.isCurrent() && !(cause instanceof DOMException && cause.name === 'AbortError')) {
+        this.operationalError(cause, uiLiteral('附件传输已暂停，可重新解锁后继续'));
+      }
+    };
+    void this.cleanupLocalMedia().catch(reportRecoveryFailure).then(() => {
+      if (!runtime.isCurrent()) return;
+      void this.resumeStagedVideoUploads().catch(reportRecoveryFailure);
+      void this.resumeAuthorizedVideoDownloads().catch(reportRecoveryFailure);
+    });
     if (location.hash === '#legacy-backup') this.renderBackupSettings();
     else if (activeRoles.size < 2) this.renderChat();
     else this.resumeUnlockedPage();
@@ -5188,11 +5205,6 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
     void this.connectSocket().catch(cause => { if (runtime.isCurrent()) {this.captureFault('chat.identity',cause);this.operationalError(cause, uiLiteral('安全通话身份准备失败，请重新解锁'));} });
     if (activeRoles.size === 2) { void this.resumeDeferredImage(); this.showPairingWelcome(); }
     this.startAutomaticBackup();
-    void this.cleanupLocalMedia().then(()=>this.resumeStagedVideoUploads()).then(()=>this.resumeAuthorizedVideoDownloads()).then(async()=>[
-      ...await listPendingLinkDownloads(session,runtime.signal),...await listPendingLinkSends(session,runtime.signal),
-    ]).then(pending=>{
-      if(pending.length&&runtime.isCurrent())this.openVideoDownloads(undefined,true);
-    }).catch(cause=>{if(runtime.isCurrent()&&!(cause instanceof DOMException&&cause.name==='AbortError'))this.operationalError(cause,uiLiteral('附件传输已暂停，可重新解锁后继续'));});
     this.startOwnDirectoryServices(session, runtime.signal);
     void this.startBrowserAccessServices(session,runtime.signal);
     } catch(cause) {
@@ -7769,6 +7781,7 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
     }));
     this.mountChatLayout();
     this.videoDownloads?.refresh();
+    this.resumePendingLinkVideos();
     this.updateBackupStatus();
     requestAnimationFrame(() => this.showHiddenAlbumHint());
     const memeButton = this.root.querySelector<HTMLButtonElement>('#open-memes')!;
@@ -9553,9 +9566,9 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
     });
   }
 
-  private setActiveSurface(surface: 'away' | 'chat', preservePresence = false): boolean {
+  private setActiveSurface(surface: 'away' | 'chat', preservePresence = false, gallery = false): boolean {
     if (surface === 'away') {
-      this.videoDownloads?.dispose();
+      if (!gallery || this.videoDownloads?.originSurface !== 'gallery') this.videoDownloads?.dispose();
       this.composerLinkPreview?.clear();
       this.cancelSentXPreviews();
       concealXPostCards();
@@ -11284,7 +11297,7 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
     return { manifest, abandonedPlanIds };
   }
 
-  private async processImageBatch(files: File[], destination: 'chat' | 'gallery', operationSignal?: AbortSignal, expression = false, mediaRetryId?: string, expressionAutoHide = false, expressionKind?: 'gifs' | 'stickers', linkVideoId?: string, transferProgress?: (ratio:number)=>void, newSendId?:string): Promise<boolean> {
+  private async processImageBatch(files: File[], destination: 'chat' | 'gallery', operationSignal?: AbortSignal, expression = false, mediaRetryId?: string, expressionAutoHide = false, expressionKind?: 'gifs' | 'stickers', linkVideoId?: string, transferProgress?: (ratio:number)=>void, newSendId?:string, explicitReplyTarget?: DecryptedMessage | null): Promise<boolean> {
     const session = this.session;
     if (!session || this.privacyCovered || files.length === 0) return false;
     if (expression && (destination !== 'chat' || files.length !== 1 || !files[0]!.type.startsWith('image/'))) return false;
@@ -11293,7 +11306,11 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
       return false;
     }
     const isFile = !files[0]!.type.startsWith('image/');
-    if ((isFile || (destination === 'chat' && this.replyTarget?.payload.kind === 'file')) && !this.activeDevicesSupport('file-message-v1')) {
+    const existingMedia = mediaRetryId ? this.mediaUploads.get(mediaRetryId) : undefined;
+    const replyTarget = existingMedia ? existingMedia.reply
+      : explicitReplyTarget !== undefined ? explicitReplyTarget
+      : destination === 'chat' ? this.replyTarget : null;
+    if ((isFile || replyTarget?.payload.kind === 'file') && !this.activeDevicesSupport('file-message-v1')) {
       this.showNotice(uiLiteral('请先让所有已授权设备打开一次最新版，再发送文件或回复文件'), 'error');
       return false;
     }
@@ -11355,8 +11372,6 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
     // A shared track belongs only to this attempt; inline drafts own their UI.
     if (output) output.textContent = uiLiteral('正在准备附件…');
     if (bar) bar.style.transform = 'scaleX(0)';
-    const existingMedia = mediaRetryId ? this.mediaUploads.get(mediaRetryId) : undefined;
-    const replyTarget = existingMedia ? existingMedia.reply : destination === 'chat' ? this.replyTarget : null;
     const requestedKind = existingMedia ? existingMedia.expressionKind : expressionKind;
     expressionKind = existingMedia ? existingMedia.expressionKind : this.activeDevicesSupport('expression-kind-v1') ? expressionKind : undefined;
     const clientMsgId = mediaRetryId ?? newSendId ?? linkVideoId ?? crypto.randomUUID();
@@ -11364,16 +11379,20 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
     let mediaUpload = existingMedia;
     if (inlineMedia) {
       if (!mediaUpload) {
-        const sentAt = new Date().toISOString();
+        const sentAt = this.linkVideoQueued.get(clientMsgId)?.sentAt ?? new Date().toISOString();
         const view = new MediaUploadView(clientMsgId, files, expression, expressionAutoHide, () => {
           const draft = this.mediaUploads.get(clientMsgId);
           if (!draft || draft.busy || !this.isRuntimeActive(epoch, session)) return;
           if (this.root.querySelector('#composer.is-uploading')) { this.showNotice(uiLiteral('请等当前文件上传结束后再重试')); return; }
+          if (linkVideoId) {
+            if (!this.videoDownloads?.retrySend(linkVideoId)) this.resumePendingLinkVideos();
+            return;
+          }
           void this.processImageBatch(draft.files, 'chat', undefined, draft.expression, clientMsgId, draft.autoHide, draft.expressionKind);
         }, async () => {
           const draft = this.mediaUploads.get(clientMsgId);
           if (!draft || draft.busy) return;
-          try { await this.cancelStagedVideoUpload(clientMsgId); } catch { this.showNotice(uiLiteral('取消失败，请重试'),'error'); return; }
+          try { await this.cancelStagedVideoUpload(clientMsgId, linkVideoId); } catch { this.showNotice(uiLiteral('取消失败，请重试'),'error'); return; }
           if (!this.isRuntimeActive(epoch,session)) return;
           const origins = new Map<HTMLElement, number>();
           for (const row of this.renderedMessageOrder) {
@@ -11381,12 +11400,14 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
             if (rect.bottom < this.chatViewportTop || rect.top > this.chatViewportTop + this.chatViewportHeight) continue;
             for (const child of row.children) if (child instanceof HTMLElement) origins.set(child, child.getBoundingClientRect().top);
           }
-          draft.view.destroy(); this.mediaUploads.delete(clientMsgId); this.renderMessages({ scroll: 'position' });
+          draft.view.destroy(); this.mediaUploads.delete(clientMsgId);
+          if (linkVideoId) this.videoDownloads?.settleSend(clientMsgId, 'removed');
+          this.renderMessages({ scroll: 'position' });
           this.animateChatReactionReflow(origins);
         }, () => {
           if (this.isRuntimeActive(epoch, session)) this.renderMessages({ scroll: 'preserve' });
-        }, expressionKind === 'gifs', replyTarget ? this.createMessageReplyQuote(this.replyReference(replyTarget)) : undefined, sentAt, this.linkVideoQueued.get(clientMsgId)?.view.element ?? (linkVideoId ? this.linkVideoQueued.get(linkVideoId)?.view.element : undefined));
-        this.linkVideoQueued.delete(clientMsgId); if(linkVideoId)this.linkVideoQueued.delete(linkVideoId);
+        }, expressionKind === 'gifs', replyTarget ? this.createMessageReplyQuote(this.replyReference(replyTarget)) : undefined, sentAt, this.linkVideoQueued.get(clientMsgId)?.view.element);
+        this.linkVideoQueued.delete(clientMsgId);
         mediaUpload = { view, files, expression, autoHide: expressionAutoHide, expressionKind, reply: replyTarget, sentAt, busy: true };
         this.mediaUploads.set(clientMsgId, mediaUpload);
       }
@@ -11570,7 +11591,7 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
       if (!this.isRuntimeActive(epoch, session)) return false;
       mediaUpload?.view.destroy();
       this.mediaUploads.delete(clientMsgId);
-      if (this.replyTarget === replyTarget) {
+      if (shouldClearSentReply(replyTarget, this.replyTarget)) {
         this.replyTarget = null;
         this.renderReplyDraft();
       }
@@ -17155,16 +17176,32 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
     try{await work;}finally{if(this.mediaCleanup===work)this.mediaCleanup=undefined;}
   }
 
-  private async cancelStagedVideoUpload(clientMsgId:string): Promise<string | undefined> {
+  private async cancelStagedVideoUpload(clientMsgId: string, linkId?: string): Promise<string | undefined> {
     const session=this.session,epoch=this.runtimeEpoch;
     if(!session)return;
-    const privateItem=(await listLinkVideos(session,new AbortController().signal)).find(item=>item.id===clientMsgId||item.sendId===clientMsgId);
-    clientMsgId=privateItem?.sendId??clientMsgId;
-    // This durable fence also covers an intent concurrently being committed.
-    await cancelOutboxItem(session,clientMsgId);
-    if(privateItem)await setLinkVideoPendingSend(session,privateItem.id,false);
+    if (linkId) {
+      if (!await revokeLinkVideoPendingSend(session, linkId, clientMsgId)) return;
+    } else {
+      const privateItem = (await listLinkVideos(session, new AbortController().signal))
+        .find(item => item.id === clientMsgId || item.sendId === clientMsgId || item.sendIds?.includes(clientMsgId));
+      if (privateItem) {
+        const generation = privateItem.id === clientMsgId ? privateItem.sendId ?? clientMsgId : clientMsgId;
+        if (!await revokeLinkVideoPendingSend(session, privateItem.id, generation)) return;
+        clientMsgId = generation;
+      } else await cancelOutboxItem(session, clientMsgId);
+    }
+    await this.clearStagedVideoResources(session, epoch, clientMsgId);
+    return clientMsgId;
+  }
+
+  private async clearStagedVideoResources(session: VaultSession, epoch: number, clientMsgId: string): Promise<void> {
     const preferences=await loadUiPreferences(session);
-    if(this.session===session&&this.runtimeEpoch===epoch)this.uiPreferences.hiddenChatMessageIds=preferences.hiddenChatMessageIds;
+    if (this.session === session && this.runtimeEpoch === epoch) {
+      this.clearRetry(clientMsgId);
+      this.outbox.delete(clientMsgId);
+      this.pending.delete(clientMsgId);
+      this.uiPreferences.hiddenChatMessageIds = preferences.hiddenChatMessageIds;
+    }
     const plans=await loadUploadPlans(session);
     const blobIds=new Set<string>();
     const tasks=await listCipherTransfers(session.vault.roomId,session.vault.identity.publicBundle.deviceId);
@@ -17181,7 +17218,20 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
     }
     for(const manifest of this.mediaUploads.get(clientMsgId)?.prepared?.manifests??[])blobIds.add(manifest.blobId);
     await this.cleanupLocalMedia(blobIds).catch(() => undefined);
-    return clientMsgId;
+  }
+
+  private videoSendLocks = new Map<string, Promise<unknown>>();
+
+  private async withVideoSendLock<T>(id: string, signal: AbortSignal, operation: () => Promise<T>): Promise<T> {
+    if (navigator.locks) return navigator.locks.request('chamber-link-send:' + id, { signal }, operation);
+    const previous = this.videoSendLocks.get(id);
+    const attempt = (previous ?? Promise.resolve()).catch(() => {}).then(() => {
+      signal.throwIfAborted();
+      return operation();
+    });
+    this.videoSendLocks.set(id, attempt);
+    try { return await attempt; }
+    finally { if (this.videoSendLocks.get(id) === attempt) this.videoSendLocks.delete(id); }
   }
 
   private async resumeStagedVideoUploads(): Promise<void> {
@@ -17190,25 +17240,29 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
     for(const plan of [...this.uploadPlans].sort((a,b)=>(a.v===2?a.transferIntent?.payload.sentAt??'':'').localeCompare(b.v===2?b.transferIntent?.payload.sentAt??'':''))){
       if(plan.v!==2||!plan.transferIntent)continue;
       const intent=plan.transferIntent;
-      signal.throwIfAborted();
-      const task=await readCipherTransfer(intent.transferId);
-      if(!task||task.expired){this.showNotice(uiLiteral('传输临时文件已超过24小时，请重新选择文件上传或重新下载。'));continue;}
-      if(task.state==='cancelled')continue;
-      if(task.roomId!==session.vault.roomId||task.deviceId!==session.vault.identity.publicBundle.deviceId||task.blobId!==plan.blobId||task.direction!=='upload')throw new SecurityViolation('Transfer scope mismatch');
-      if(task.state!=='done'){
-        const renewed=await prepareCipherTransfer({roomId:task.roomId,deviceId:task.deviceId,accessToken:session.vault.accessToken,
-          manifest:intent.payload.file,direction:'upload',signal,expectedTaskId:intent.transferId});
-        if(!renewed)throw Error('后台传输服务尚未就绪，请刷新后重试');
-        await runCipherTransfer(renewed,signal);
-      }
-      if(!this.isRuntimeActive(epoch,session))return;
-      if(await loadCancelledSend(session,intent.clientMsgId))continue;
-      await this.enqueuePayload(intent.payload,intent.clientMsgId,signal,undefined,null);
-      if(!this.isRuntimeActive(epoch,session))return;
-      // The original client ID and any durable MLS ciphertext are reused.
-      await deleteUploadPlan(session,plan.blobId);
-      this.uploadPlans=this.uploadPlans.filter(row=>row.blobId!==plan.blobId);
-      await discardCipherTransfer(task.id);
+      await this.withVideoSendLock(intent.linkVideoId ?? intent.clientMsgId, signal, async () => {
+        signal.throwIfAborted();
+        // A foreground sender can finish this same plan while recovery waits for the lock.
+        if (!(await loadUploadPlans(session)).some(row => row.v === 2 && row.transferIntent?.transferId === intent.transferId)) return;
+        const task=await readCipherTransfer(intent.transferId);
+        if(!task||task.expired){this.showNotice(uiLiteral('传输临时文件已超过24小时，请重新选择文件上传或重新下载。'));return;}
+        if(task.state==='cancelled')return;
+        if(task.roomId!==session.vault.roomId||task.deviceId!==session.vault.identity.publicBundle.deviceId||task.blobId!==plan.blobId||task.direction!=='upload')throw new SecurityViolation('Transfer scope mismatch');
+        if(task.state!=='done'){
+          const renewed=await prepareCipherTransfer({roomId:task.roomId,deviceId:task.deviceId,accessToken:session.vault.accessToken,
+            manifest:intent.payload.file,direction:'upload',signal,expectedTaskId:intent.transferId});
+          if(!renewed)throw Error('后台传输服务尚未就绪，请刷新后重试');
+          await runCipherTransfer(renewed,signal);
+        }
+        if(!this.isRuntimeActive(epoch,session))return;
+        if(await loadCancelledSend(session,intent.clientMsgId))return;
+        await this.enqueuePayload(intent.payload,intent.clientMsgId,signal,undefined,null);
+        if(!this.isRuntimeActive(epoch,session))return;
+        // The original client ID and any durable MLS ciphertext are reused.
+        await deleteUploadPlan(session,plan.blobId);
+        this.uploadPlans=this.uploadPlans.filter(row=>row.blobId!==plan.blobId);
+        await discardCipherTransfer(task.id);
+      });
     }
   }
 
@@ -17233,41 +17287,130 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
 
   private videoDownloads?: ReturnType<typeof openLinkVideoSheet>;
 
-  private openVideoDownloads(start?:SavedLinkVideo,resume=false):void {
+  private linkVideoRecovery?: { session: VaultSession; epoch: number };
+
+  private resumePendingLinkVideos(): void {
+    const session = this.session, epoch = this.runtimeEpoch, signal = this.runtimeAbort?.signal;
+    const chatVisible = () => !!session && !!signal && !signal.aborted && this.isRuntimeActive(epoch, session)
+      && !this.privacyCovered && !document.hidden && !document.documentElement.classList.contains('privacy-obscured')
+      && this.activeSurface === 'chat' && !!this.root.querySelector('.chat-shell');
+    if (!session || !signal || !chatVisible() || (this.videoDownloads && !this.videoDownloads.isBlankForm())
+      || (this.linkVideoRecovery?.session === session && this.linkVideoRecovery.epoch === epoch)) return;
+    const owner = this.linkVideoRecovery = { session, epoch };
+    void (async () => {
+      const [sources, sends] = await Promise.all([
+        listPendingLinkDownloads(session, signal), listPendingLinkSends(session, signal),
+      ]);
+      if (chatVisible() && (sources.length || sends.length)) this.openVideoDownloads(undefined, true);
+    })().catch(cause => {
+      if (chatVisible() && !(cause instanceof DOMException && cause.name === 'AbortError')) {
+        this.operationalError(cause, uiLiteral('链接视频恢复失败，请重试'));
+      }
+    }).finally(() => { if (this.linkVideoRecovery === owner) this.linkVideoRecovery = undefined; });
+  }
+
+  private openVideoDownloads(start?: SavedLinkVideo, resume = false, mode: 'view' | 'actions' = 'view'): void {
     const session=this.session, epoch=this.runtimeEpoch, signal=this.runtimeAbort?.signal;
     if(!session||!signal||this.privacyCovered)return;
-    if (this.videoDownloads) { this.videoDownloads.show(); return; }
+    if (this.videoDownloads) {
+      if (resume) this.videoDownloads.resume();
+      else if (start) this.videoDownloads.openSaved(start, mode);
+      else this.videoDownloads.show();
+      return;
+    }
     const active=()=>this.isRuntimeActive(epoch,session)&&!this.privacyCovered;
-    const preparedSendIds=new Map<string,string>();
-    const send = async (file: File, id: string, op: AbortSignal, progress?: (ratio:number)=>void) => {
+    const canSendToChat = () => active() && !this.accessFailure
+      && (session.vault.protocol !== 'mls-rfc9420' || session.vault.mls?.phase === 'active')
+      && this.activeDevicesSupport('file-message-v1');
+    let libraryChanged = false;
+    const refreshLibrary = () => {
+      if (active() && this.root.querySelector('.gallery-shell[data-gallery-mode="safe"] .gallery-tabs[data-active-tab="images"]')) {
+        this.renderGallery('images');
+      }
+    };
+    const clearRevokedSend = async (sendId: string) => {
+      await this.clearStagedVideoResources(session, epoch, sendId);
+      if (!active()) return;
+      this.mediaUploads.get(sendId)?.view.destroy();
+      this.mediaUploads.delete(sendId);
+      this.linkVideoQueued.delete(sendId);
+      this.renderMessages({ scroll: 'preserve' });
+    };
+    const queuedSendIds=new Map<string,string>();
+    const send = async (file: File, id: string, op: AbortSignal, progress?: (ratio:number)=>void, replyTarget: DecryptedMessage | null = null, expectedSendId?: string) => {
       const submit = async () => {
         op.throwIfAborted();
-        if (!active() || this.imageBatchUploading || this.mediaUploads.get(id)?.busy) return false;
+        if (!active() || this.imageBatchUploading) return false;
         this.imageBatchUploading = true;
         try {
           const item=(await listLinkVideos(session,op)).find(item=>item.id===id);
-          const sendId=preparedSendIds.get(id)??item?.sendId??id;
-          if (await hasOutboxItem(session, sendId) || (item&&isLinkVideoSendConfirmed(item,sendId))) return true;
+          const sendId = expectedSendId ?? queuedSendIds.get(id) ?? item?.sendId ?? id;
+          if (!item || (item.sendId ?? item.id) !== sendId
+            || (await loadUiPreferences(session)).hiddenChatMessageIds?.includes(sendId)) {
+            throw new DOMException('Send cancelled', 'AbortError');
+          }
+          if (this.mediaUploads.get(sendId)?.busy) return false;
+          if (await hasOutboxItem(session, sendId) || isLinkVideoSendConfirmed(item, sendId)) return true;
           op.throwIfAborted();
           const retryId = this.mediaUploads.has(sendId) ? sendId : undefined;
-          return await this.processImageBatch([file], 'chat', op, false, retryId, false, undefined, id, progress, sendId);
+          return await this.processImageBatch([file], 'chat', op, false, retryId, false, undefined, id, progress, sendId, replyTarget);
         } finally {
           if (this.isRuntimeActive(epoch, session)) this.imageBatchUploading = false;
         }
       };
-      return navigator.locks ? navigator.locks.request('chamber-link-send:' + id, { signal: op }, submit) : submit();
+      return this.withVideoSendLock(id, op, submit);
     };
     this.videoDownloads = openLinkVideoSheet({ root: this.root, session, signal, active, start, resume, send,
-      prepareSend:async(ids,op)=>{
-        const items=await listLinkVideos(session,op);
-        for(const id of ids){op.throwIfAborted();preparedSendIds.set(id,items.some(item=>item.id===id)?await linkVideoSendId(session,id):id);op.throwIfAborted();}
+      startMode: mode,
+      canSendToChat,
+      onLibraryChanged: () => { libraryChanged = true; if (!this.videoDownloads) refreshLibrary(); },
+      originSurface: start ? 'gallery' : 'chat',
+      navigateToChat: () => { if (active() && !this.root.querySelector('.chat-shell')) this.renderChat(); },
+      navigateToGallery: () => {
+        if (active() && session.vault.role === 'creator' && !this.root.querySelector('.gallery-shell[data-gallery-mode="safe"]')) {
+          this.galleryMode = 'safe';
+          this.renderGallery('images');
+        }
+      },
+      captureReplyTarget: () => this.activeSurface === 'chat' ? this.replyTarget : null,
+      clearRevokedSend,
+      dropQueued: sendId => {
+        const queued = this.linkVideoQueued.get(sendId);
+        if (queued) {
+          this.linkVideoQueued.delete(sendId);
+          queued.view.element.remove();
+          if (active()) this.renderMessages({ scroll: 'preserve' });
+        }
+      },
+      revokePendingSend: async id => {
+        const revoked = await revokeLinkVideoPendingSend(session, id);
+        if (revoked) await clearRevokedSend(revoked);
       },
       queue: items => {
-        this.beginChatSendScroll();
+        if (!items.length) return;
+        const inChat = this.activeSurface === 'chat';
+        if (inChat) this.beginChatSendScroll();
         for (const item of items) {
-          if (this.linkVideoQueued.has(item.id) || this.mediaUploads.has(item.id)) continue;
+          if (item.previousLinkId) {
+            const previousId = queuedSendIds.get(item.previousLinkId) ?? item.previousLinkId;
+            queuedSendIds.delete(item.previousLinkId);
+            if (previousId !== item.sendId) {
+              const previous = this.linkVideoQueued.get(previousId);
+              if (previous) {
+                previous.view.element.remove();
+                this.linkVideoQueued.delete(previousId);
+              }
+            }
+          }
+          queuedSendIds.set(item.linkId, item.sendId);
+          const existing = this.linkVideoQueued.get(item.sendId);
+          if (existing) {
+            existing.view.element.dataset.linkVideoId = item.linkId;
+            continue;
+          }
+          if (this.mediaUploads.has(item.sendId)) continue;
           const element = document.createElement('article'); element.className = 'message outgoing has-media media-upload video-upload';
-          element.dataset.clientMsgId = item.id;
+          element.dataset.clientMsgId = item.sendId;
           const bubble = document.createElement('div'); bubble.className = 'message-bubble image-bubble media-upload-tile';
           setChatMediaDimensions(bubble, { width: 288, height: 216 });
           const preview = document.createElement('div'); preview.className = 'media-upload-previews queued-link-video-preview';
@@ -17278,34 +17421,103 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
           content.append(ring, label); status.append(content);
           const duration = document.createElement('span'); duration.className = 'video-duration'; duration.textContent = videoDurationLabel(item.duration * 1000);
           preview.append(duration); bubble.append(preview, status); element.append(bubble);
-          this.linkVideoQueued.set(item.id, { sentAt: new Date().toISOString(), view: { element, geometryReady: true } });
+          element.dataset.linkVideoId = item.linkId;
+          this.bindQueuedLinkVideoActions(element, item.sendId);
+          this.linkVideoQueued.set(item.sendId, { sentAt: new Date().toISOString(), view: { element, geometryReady: true } });
         }
-        this.renderMessages({ scroll: 'send' });
+        if (inChat) this.renderMessages({ scroll: 'send' });
       },
-      cancelQueued: async id => {
-        const sendId = await this.cancelStagedVideoUpload(id);
-        if (!active() || !sendId) return;
+      cancelQueued: async (sendId, linkId) => {
+        await this.cancelStagedVideoUpload(sendId, linkId);
+        if (!active()) return;
         this.mediaUploads.get(sendId)?.view.destroy();
         this.mediaUploads.delete(sendId);
+        this.linkVideoQueued.delete(sendId);
+        this.renderMessages({ scroll: 'preserve' });
       },
       queuedState: (id, text, phase, ratio) => {
-        const label = this.linkVideoQueued.get(id)?.view.element.querySelector('.queued-link-video-state');
+        const row = this.linkVideoQueued.get(queuedSendIds.get(id) ?? id)?.view.element;
+        if (row) {
+          row.dataset.uploadState = phase ?? 'download';
+          const retry = row.querySelector<HTMLButtonElement>('.media-upload-retry')!;
+          retry.hidden = phase !== 'failed' && phase !== 'waiting';
+          if (retry.hidden) row.querySelector<HTMLElement>('.media-upload-actions')!.hidden = true;
+        }
+        const label = row?.querySelector('.queued-link-video-state');
         if (label) {
           label.textContent = text;
           const capsule = label.closest('.media-load-capsule')!;
           capsule.classList.toggle('is-error', phase === 'failed');
           const ring = capsule.querySelector<HTMLElement>('.media-load-progress')!;
-          ring.hidden = phase === 'failed' || phase === 'done';
+          ring.hidden = phase === 'failed' || phase === 'waiting' || phase === 'done';
           ring.dataset.indeterminate = String(ratio === undefined);
           if (ratio !== undefined) ring.style.setProperty('--media-load-progress', `${Math.floor(Math.max(0, Math.min(1, ratio)) * 100)}%`);
         }
       },
-      onResumeNext: () => this.openVideoDownloads(undefined,true),
       onDispose: () => {
         for (const draft of this.linkVideoQueued.values()) draft.view.element.remove();
         this.linkVideoQueued.clear(); this.videoDownloads = undefined;
+        if (libraryChanged) refreshLibrary();
         if (active()) this.renderMessages({ scroll: 'preserve' });
       }, largeVideoReady: () => this.activeDevicesSupport(LARGE_VIDEO_CAPABILITY) });
+  }
+
+  private bindQueuedLinkVideoActions(row: HTMLElement, sendId: string): void {
+    const failed = () => this.linkVideoQueued.get(sendId)?.view.element === row && ['failed', 'waiting'].includes(row.dataset.uploadState ?? '');
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'media-upload-retry';
+    retry.textContent = uiLiteral('重试');
+    retry.hidden = true;
+    retry.onclick = () => { if (failed()) this.videoDownloads?.retrySend(row.dataset.linkVideoId!); };
+    row.querySelector('.media-load-capsule')!.append(retry);
+    const menu = document.createElement('div');
+    menu.className = 'media-upload-actions';
+    menu.setAttribute('role', 'menu');
+    menu.hidden = true;
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'media-upload-remove';
+    remove.textContent = uiLiteral('移除未发送媒体');
+    remove.setAttribute('role', 'menuitem');
+    remove.onclick = async () => {
+      if (!failed() || remove.disabled) return;
+      remove.disabled = true;
+      try {
+        await this.cancelStagedVideoUpload(sendId, row.dataset.linkVideoId);
+        if (!failed()) return;
+        this.linkVideoQueued.delete(sendId);
+        this.videoDownloads?.settleSend(sendId, 'removed');
+        row.remove();
+        this.renderMessages({ scroll: 'preserve' });
+      } catch {
+        remove.disabled = false;
+        if (failed()) this.showNotice(uiLiteral('取消失败，请重试'), 'error');
+      }
+    };
+    const dismiss = document.createElement('button');
+    dismiss.type = 'button';
+    dismiss.textContent = uiLiteral('取消');
+    dismiss.onclick = () => { menu.hidden = true; row.focus({ preventScroll: true }); };
+    menu.append(remove, dismiss);
+    row.append(menu);
+    row.tabIndex = 0;
+    const showMenu = () => { if (failed()) { menu.hidden = false; remove.focus({ preventScroll: true }); } };
+    row.addEventListener('contextmenu', event => { if (failed()) { event.preventDefault(); showMenu(); } });
+    row.addEventListener('keydown', event => {
+      if (!failed()) return;
+      if (event.key === 'ContextMenu' || event.key === 'F10' && event.shiftKey) { event.preventDefault(); showMenu(); }
+      else if (event.key === 'Escape') menu.hidden = true;
+    });
+    let hold: number | undefined;
+    row.addEventListener('pointerdown', event => {
+      if (failed() && event.isPrimary && event.button === 0 && !(event.target as Element).closest('button')) {
+        hold = window.setTimeout(showMenu, 500);
+      }
+    });
+    for (const event of ['pointermove', 'pointerup', 'pointercancel', 'pointerleave']) {
+      row.addEventListener(event, () => clearTimeout(hold));
+    }
   }
 
   private renderGallery(tab: GalleryTab = 'images'): void {
@@ -17322,7 +17534,7 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
     if (actions) closeDialog(actions, { animate: false, restoreFocus: false });
     const epoch = this.runtimeEpoch;
     const signal = this.runtimeAbort?.signal;
-    if (!this.setActiveSurface('away')) return;
+    if (!this.setActiveSurface('away', false, this.galleryMode === 'safe')) return;
     if (this.galleryMode === 'safe' && session.vault.role !== 'creator') {
       this.renderChat();
       return;
@@ -17393,6 +17605,7 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
       this.root.querySelector<HTMLElement>('.gallery-shell')!.style.animation = 'none';
     }
     this.mountGalleryViewport();
+    this.videoDownloads?.refresh();
     this.desktopWorkspace.sync();
     const tabs = this.root.querySelector<HTMLElement>('.gallery-tabs')!;
     tabs.dataset.activeTab = tab;
@@ -17421,10 +17634,20 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
       for (const key of knownCount.keys) if (key.startsWith('link:')) knownCount.keys.delete(key);
       const nodes = items.filter(item => !item.shared).map(item => {
         knownCount.keys.add('link:' + item.id);
-        const tile = localVideoTile(item, () => this.openVideoDownloads(item));
-        tile.classList.toggle('concealed', !this.galleryRevealAll);
+        const actions = () => this.openVideoDownloads(item, false, 'actions');
+        const tile = localVideoTile(item, () => this.openVideoDownloads(item), actions);
+        setLocalVideoTileRevealed(tile, this.galleryRevealAll);
         tile.addEventListener('click', updateVisibilityButton);
-        return tile;
+        const cell = document.createElement('div');
+        cell.className = 'gallery-local-video-cell';
+        const more = document.createElement('button');
+        more.type = 'button';
+        more.className = 'link-video-more';
+        more.setAttribute('aria-label', uiLiteral('更多操作') + ' · ' + item.name);
+        more.append(createElement(MoreHorizontal));
+        more.addEventListener('click', actions);
+        cell.append(tile, more);
+        return cell;
       });
       grid.prepend(...nodes);
       if(nodes.length)grid.querySelector('.gallery-empty')?.remove();
@@ -17462,6 +17685,7 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
       visibilityButton.setAttribute('aria-label', label);
       visibilityButton.title = label;
     };
+    grid.addEventListener('localvideoconcealed', updateVisibilityButton);
     const updateTileVisibility = (button: HTMLButtonElement, key: string, manifest: ImageManifest, animate = true) => {
       const revealed = this.galleryRevealAll || this.galleryRevealedAssets.has(key);
       const changed = button.dataset.revealed !== undefined && button.dataset.revealed !== String(revealed);
@@ -17491,7 +17715,7 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
       // Also forget revealed older pages that are not mounted after a tab switch.
       if (!reveal) this.galleryRevealedAssets.clear();
       for (const button of buttons) {
-        if (button.classList.contains('link-video-tile')) { button.classList.toggle('concealed', !reveal); continue; }
+        if (button.classList.contains('link-video-tile')) { setLocalVideoTileRevealed(button, reveal); continue; }
         const asset = assets[Number(button.dataset.galleryIndex)];
         if (!asset) continue;
         const key = `${asset.clientMsgId}:${asset.assetIndex}`;
@@ -18509,6 +18733,7 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
     for (const draft of this.mediaUploads.values()) draft.view.destroy();
     this.mediaUploads.clear();
     this.linkVideoQueued.clear();
+    this.linkVideoRecovery = undefined;
     this.outbox.clear(); this.expiredOutboxIds.clear();
     this.pendingReceipts.clear();
     this.serverQueue.clear();

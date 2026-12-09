@@ -20,7 +20,7 @@ export function bindHalfSheetHandle(handle: HTMLButtonElement, panel: HTMLElemen
     if (elapsed > 0) drag.velocity = Math.max(-2000, Math.min(2000, (event.clientY - drag.lastY) * 1000 / elapsed));
     drag.lastY = event.clientY; drag.at = now;
     const distance = Math.max(0, event.clientY - drag.y), limit = Math.max(1, panel.clientHeight);
-    if (distance > 6) dragged = true;
+    if (Math.abs(event.clientY - drag.y) > 6) dragged = true;
     paint(limit * Math.tanh(distance / limit));
   }, { signal });
   const release = (event: PointerEvent, canceled: boolean) => {

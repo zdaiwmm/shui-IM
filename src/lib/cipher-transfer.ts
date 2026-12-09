@@ -3,6 +3,12 @@ import type { ImageManifest } from './types';
 import { uiLiteral } from './language';
 import { staleMediaActivity } from './media-retention';
 
+const sourceErrorCodes = ['quota', 'too_large', 'http_status', 'network', 'truncated'] as const;
+export type SourceErrorCode = typeof sourceErrorCodes[number];
+export class SourceTransferError extends Error {
+  constructor(readonly code: SourceErrorCode) { super(code); }
+}
+
 export type CipherTransfer = {
   id: string; roomId: string; blobId: string; deviceId: string; direction: 'upload' | 'download' | 'source';
   chunkCount: number; originalSize: number; chunkSize: number; token: string; expiresAt: number;
@@ -10,7 +16,7 @@ export type CipherTransfer = {
   clientMsgId?:string;
   /** A durable terminal fence; distinct from user cancellation. */
   expired?:boolean;
-  receivedBytes?:number; etag?:string;
+  receivedBytes?:number; etag?:string; errorCode?: SourceErrorCode;
   state: 'preparing' | 'ready' | 'running' | 'done' | 'paused' | 'restart' | 'cancelled'; updated: number;
 };
 const database = 'quiet-room-cipher-transfers-v1';
@@ -222,7 +228,13 @@ export async function runCipherTransfer(task:CipherTransfer,signal:AbortSignal,p
         signal.throwIfAborted();const current=await readCipherTransfer(task.id);signal.throwIfAborted();
         if(!current||current.state==='cancelled')throw new DOMException('Transfer cancelled','AbortError');
         if(current.state==='done'){cleanup();resolve();return;}
-        if(current.state==='paused')throw Error(task.direction==='source' ? uiLiteral('来源下载失败，请重试') : '传输已暂停，解锁后可继续');
+        if(current.state==='paused'){
+          if(task.direction==='source'){
+            const code = current.errorCode;
+            throw new SourceTransferError(code && sourceErrorCodes.includes(code) ? code : 'network');
+          }
+          throw Error('传输已暂停，解锁后可继续');
+        }
         if(current.state==='restart')throw Error('SOURCE_RESTART_REQUIRED');
         const count=await transact<number>('readonly',(tx,done)=>{const r=tx.objectStore('parts').index('taskId').count(task.id);r.onsuccess=()=>done(r.result);});
         if(task.direction==='source'){bytesProgress?.(current.receivedBytes??0,current.originalSize);if(current.originalSize>0)progress?.((current.receivedBytes??0)/current.originalSize);}

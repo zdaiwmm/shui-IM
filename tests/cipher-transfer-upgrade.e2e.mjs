@@ -209,6 +209,97 @@ async function popupDownload(browser, origin, engine, share) {
     });
     assert.deepEqual(result,{private:true,sent:share?2:0,names:share?['X-123-1.mp4','X-123-2.mp4']:[],retriedOriginalId:true,rows:2});
     if (!share) {
+      const rangeRestart = await page.evaluate(async () => {
+        const {vault, session, signal, source} = window.popupFixture;
+        const transfers = await import('/src/lib/link-source-transfer.ts');
+        const {readCipherTransfer} = await import('/src/lib/cipher-transfer.ts');
+        const id = crypto.randomUUID();
+        const clip = {key:id,name:'range.mp4',duration:1,url:'https://video.twimg.com/popup-range.mp4'};
+        const first = await transfers.prepareLinkSourceDownload(session, clip, id, false, signal);
+        const db = await new Promise(resolve => {
+          const request = indexedDB.open('quiet-room-cipher-transfers-v1',1);
+          request.onsuccess = () => resolve(request.result);
+        });
+        await new Promise((resolve,reject) => {
+          const tx = db.transaction('tasks','readwrite'), store = tx.objectStore('tasks');
+          const request = store.get(first.taskId);
+          request.onsuccess = () => store.put({...request.result,receivedBytes:2**20,originalSize:source.size,etag:'"fixture-etag"'});
+          tx.oncomplete = resolve;
+          tx.onabort = () => reject(tx.error);
+        });
+        db.close();
+        const restarts = [];
+        const completed = await transfers.downloadLinkSource(session,clip,id,false,signal,()=>{},taskId=>restarts.push(taskId),first.taskId);
+        const [current] = (await vault.listPendingLinkDownloads(session,signal)).filter(plan=>plan.id===id);
+        await transfers.finishLinkSourceDownload(session,id,signal,first.taskId);
+        const exact = (await vault.listPendingLinkDownloads(session,signal)).some(plan=>plan.taskId===completed.taskId);
+        await transfers.finishLinkSourceDownload(session,id,signal,completed.taskId);
+        return {exact,restarted:restarts.length===1 && restarts[0]===completed.taskId && current.taskId===completed.taskId,
+          rotated:first.key!==current.key && first.ivPrefix!==current.ivPrefix && !await readCipherTransfer(first.taskId),
+          size:completed.blob.size===source.size};
+      });
+      assert.deepEqual(rangeRestart,{exact:true,restarted:true,rotated:true,size:true});
+      const reconciliation = await page.evaluate(async () => {
+        const {vault, session, signal} = window.popupFixture;
+        const transfers = await import('/src/lib/link-source-transfer.ts');
+        const {createSourceCipherTransfer, readCipherTransfer} = await import('/src/lib/cipher-transfer.ts');
+        const id = crypto.randomUUID(), clip = {key:id,name:'file.mp4',duration:1,url:'https://video.twimg.com/intent.mp4'};
+        const batch = {batchId:crypto.randomUUID(),batchCreatedAt:200,orderIndex:2};
+        const original = await transfers.prepareLinkSourceDownload(session,clip,id,true,signal);
+        const duplicateId = crypto.randomUUID();
+        const duplicate = await createSourceCipherTransfer(session.vault.roomId,session.vault.identity.publicBundle.deviceId,duplicateId);
+        await vault.savePendingLinkDownload(session,{...original,id:duplicateId,taskId:duplicate.id,key:'A'.repeat(43),ivPrefix:'A'.repeat(11)});
+        const downgrade = await transfers.prepareLinkSourceDownload(session,clip,id,false,signal,batch);
+        if ((await vault.listPendingLinkDownloads(session,signal)).some(plan=>plan.id===duplicateId)
+          || (await readCipherTransfer(duplicate.id))?.state !== 'cancelled') throw Error('A legacy duplicate retained its authorization');
+        const data = new Blob([new Uint8Array([1,2,3])]);
+        const albumId = crypto.randomUUID();
+        const meta = {id:albumId,key:id,name:'file.mp4',duration:1,created:1,size:data.size};
+        await vault.storeLinkVideo(session,meta,data,signal);
+        const deduped = await vault.storeLinkVideo(session,{...meta,id},data,signal,original.taskId);
+        const handoff = await transfers.finishLinkSourceDownload(session,id,signal,original.taskId,deduped.id);
+        const replacement = await transfers.prepareLinkSourceDownload(session,clip,id,true,signal);
+        await transfers.finishLinkSourceDownload(session,id,signal,original.taskId);
+        const pending = await vault.listPendingLinkDownloads(session,signal);
+        const send = await transfers.finishLinkSourceDownload(session,id,signal,replacement.taskId,albumId);
+        const sentAt = new Date().toISOString(), sendId = send.sendId ?? send.id;
+        const manifest = {v:1,blobId:crypto.randomUUID(),key:'A'.repeat(43),ivPrefix:'A'.repeat(11),chunkSize:2097152,chunkCount:1,
+          originalSize:3,originalName:'file.mp4',mimeType:'video/mp4',lastModified:1,sha256:'A'.repeat(43)};
+        await vault.saveOutboxItem(session,{clientMsgId:sendId,createdAt:sentAt,payload:{v:1,kind:'file',file:manifest,sentAt}});
+        await vault.setLinkVideoPendingSend(session,albumId,false,sendId);
+        if (!(await vault.listLinkVideoSendKeys(session,signal)).has(clip.key)
+          || (await vault.listPendingLinkSends(session,signal)).some(item=>item.id===albumId)) {
+          throw Error('An accepted offline send requires withdrawal confirmation without restarting preparation');
+        }
+        // This stale source-only selection started before the first tab published and claimed the album row.
+        const raced = await transfers.prepareLinkSourceDownload(session,clip,id,false,signal,batch);
+        const revoked = raced.revokedSendId;
+        if (revoked !== sendId || await vault.hasOutboxItem(session,sendId)) throw Error('The concurrent album send was not fenced');
+        const nextId = await vault.linkVideoSendId(session,albumId);
+        const renewed = await transfers.finishLinkSourceDownload(session,id,signal,raced.taskId,albumId);
+        if (renewed?.sendId !== nextId || !renewed.pendingSend) throw Error('A stale source lost the new saved authorization');
+        await transfers.finishLinkSourceDownload(session,id,signal,raced.taskId);
+        let blocked = false;
+        try {await vault.setLinkVideoPendingSend(session,albumId,false,revoked);}
+        catch (error) {blocked = error.name === 'AbortError';}
+        const next = (await vault.listPendingLinkSends(session,signal)).find(row => row.id === albumId);
+        await transfers.finishLinkSourceDownload(session,id,signal,replacement.taskId);
+        const removing = await transfers.prepareLinkSourceDownload(session,clip,id,false,signal);
+        await vault.deleteLinkVideo(session,albumId,signal);
+        let staleImportBlocked = false;
+        try {await vault.storeLinkVideo(session,{...meta,id},data,signal,removing.taskId);}
+        catch (error) {staleImportBlocked = error.name === 'AbortError';}
+        return {
+          reused:original.taskId === downgrade.taskId && downgrade.id === id,
+          privateHandoff:handoff?.id === albumId && handoff.pendingSend === false && handoff.orderIndex === 2,
+          exactFinish:pending.some(row => row.taskId === replacement.taskId) && !await readCipherTransfer(original.taskId),
+          reauthorized:send?.pendingSend === true && blocked && !!next && next.sendId === nextId && nextId !== revoked,
+          removed:!(await vault.listLinkVideos(session,signal)).some(row => row.key === id)
+            && !(await vault.listPendingLinkDownloads(session,signal)).some(row => row.id === id)
+            && (await readCipherTransfer(removing.taskId))?.state === 'cancelled' && staleImportBlocked,
+        };
+      });
+      assert.deepEqual(reconciliation,{reused:true,privateHandoff:true,exactFinish:true,reauthorized:true,removed:true});
       // A pending source download resumes without runSelected's batch setup.
       // Its progress must still target the queued video, before sendSaved runs.
       await sheet.getByRole('button',{name:'返回聊天',exact:true}).click();
@@ -239,7 +330,7 @@ async function popupDownload(browser, origin, engine, share) {
         root.innerHTML='<section class="chat-shell"><div class="system-notices"></div></section>';
         f.resumeView=openLinkVideoSheet({root,session:f.session,signal:f.signal,active:()=>!f.signal.aborted,resume:true,
           largeVideoReady:()=>true,onDispose:()=>{},
-          queue:items=>f.resume.queued.push(...items.map(item=>item.id)),
+          queue:items=>f.resume.queued.push(...items.map(item=>item.linkId)),
           queuedState:(id,text,phase,ratio)=>f.resume.updates.push({id,text,phase,ratio}),
           send:async(_file,id)=>{f.resume.sent.push(id);return true;}});
       });

@@ -2,12 +2,21 @@ import assert from 'node:assert/strict';
 import { chromium, webkit } from 'playwright';
 import { expect } from 'playwright/test';
 import { createServer } from 'vite';
+import {
+  verifyDownloadConflict, verifyPreparationCancellation, verifyGalleryContinuation,
+  verifyMixedRecovery, verifyResendBubble, verifyUnlockRecovery,
+  verifySourceErrors, verifyUnavailableSend, sourceFailureWorker, verifySheetInteraction,
+} from './fixtures/link-video-task-cases.mjs';
 
 const server = await createServer({
   configFile: false,
   appType: 'custom',
   logLevel: 'error',
   server: { host: '127.0.0.1', port: 0, hmr: false },
+});
+server.middlewares.use('/__link_worker.js', (_req, res) => {
+  res.setHeader('Content-Type', 'text/javascript');
+  res.end(sourceFailureWorker);
 });
 server.middlewares.use('/__link_video', (_req, res) => {
   res.setHeader('Content-Type', 'text/html');
@@ -32,7 +41,21 @@ try {
       ? await webkit.launch()
       : await chromium.launch(launch);
   const roomId = crypto.randomUUID();
-  for (const role of large ? ['joiner'] : ['creator', 'joiner']) {
+  const taskCases = {
+    'download-conflict': verifyDownloadConflict,
+    'preparation-cancellation': verifyPreparationCancellation,
+    'gallery-continuation': verifyGalleryContinuation,
+    'ordered-recovery': verifyMixedRecovery,
+    'unlock-recovery': verifyUnlockRecovery,
+    'resend-bubble': verifyResendBubble,
+    'worker-errors': verifySourceErrors,
+    'legacy-device': page => verifyUnavailableSend(page, 'legacy-device'),
+    'pending-mls': page => verifyUnavailableSend(page, 'pending-mls'),
+    'sheet-interaction': verifySheetInteraction,
+  };
+  const cases = large ? ['joiner'] : [...Object.keys(taskCases), 'creator', 'joiner'];
+  for (const scenario of cases) {
+    const role = ['creator', 'gallery-continuation'].includes(scenario) ? 'creator' : 'joiner';
     const page = await browser.newPage({
       locale: 'zh-CN',
       hasTouch: true,
@@ -181,6 +204,14 @@ try {
     );
     const sheet = page.locator('.link-video-sheet');
     const click = (text) => sheet.getByRole('button', { name: text, exact: true }).click();
+    if (taskCases[scenario]) {
+      await page.waitForFunction(() => !window.f.app.linkVideoRecovery);
+      await taskCases[scenario](page);
+      await page.evaluate(() => window.f.app.runtimeAbort.abort());
+      assert.deepEqual(errors, []);
+      await page.close();
+      continue;
+    }
     await page.locator('#open-chat-tools').click();
     await page.locator('#open-link-video').click();
     await click('我的下载');
@@ -220,22 +251,27 @@ try {
           });
         }
         window.f.failDownload = 'repeat';
-        app.openVideoDownloads(undefined,true);
+        app.renderChat();
       });
-      for (const remaining of [1,0]) {
-        await page.locator('.link-video-banner[data-tone="error"] button').click();
-        const name = await sheet.locator('.link-video-body strong').textContent();
-        const taskId = await page.evaluate(async name => {
-          const {vault, session, signal} = window.f;
-          return (await vault.listPendingLinkDownloads(session,signal)).find(row=>row.clip.name===name).taskId;
-        }, name);
-        await click('取消');
-        await expect.poll(() => page.evaluate(async id => {
-          const { session, signal, vault } = window.f;
-          const { readCipherTransfer } = await import('/src/lib/cipher-transfer.ts');
-          return [(await vault.listPendingLinkDownloads(session,signal)).length, (await readCipherTransfer(id)).state];
-        }, taskId)).toEqual([remaining, 'cancelled']);
-      }
+      await page.locator('.link-video-banner[data-tone="error"] button').click();
+      const recovered = sheet.locator('.link-video-batch-row');
+      await expect(recovered).toHaveCount(2);
+      const firstName = await recovered.first().locator('strong').innerText();
+      const plans = await page.evaluate(async () =>
+        (await window.f.vault.listPendingLinkDownloads(window.f.session,window.f.signal)).map(row => ({name:row.clip.name,taskId:row.taskId})));
+      await recovered.first().getByRole('button', {name:'取消', exact:true}).click();
+      await expect(recovered.first()).toContainText('已取消');
+      await expect.poll(() => page.evaluate(async id => {
+        const { session, signal, vault } = window.f;
+        const { readCipherTransfer } = await import('/src/lib/cipher-transfer.ts');
+        return [(await vault.listPendingLinkDownloads(session,signal)).length, (await readCipherTransfer(id)).state];
+      }, plans.find(row => row.name===firstName).taskId)).toEqual([1, 'cancelled']);
+      await sheet.getByRole('button',{name:/取消全部.*1/}).click();
+      await expect.poll(() => page.evaluate(async ids => {
+        const { readCipherTransfer } = await import('/src/lib/cipher-transfer.ts');
+        return [ (await window.f.vault.listPendingLinkDownloads(window.f.session,window.f.signal)).length,
+          ...await Promise.all(ids.map(async id => (await readCipherTransfer(id)).state)) ];
+      }, plans.map(row=>row.taskId))).toEqual([0,'cancelled','cancelled']);
       await sheet.waitFor({state:'detached'});
       await page.evaluate(() => {window.f.failDownload = false;});
       await page.evaluate(() => window.f.recreate());
@@ -248,7 +284,20 @@ try {
       await sheet.locator('.link-video-choice').nth(1).click();
       assert.equal(await sheet.locator('.link-video-choice[aria-pressed="true"]').count(),2);
       assert.equal(await sheet.locator('video,.link-video-preview').count(),0,'Selection has no expanded preview');
-      await page.evaluate(()=>{window.f.gateDownload=true;});
+      await page.evaluate(() => {
+        const { app, session } = window.f;
+        for (const member of session.vault.members) {
+          member.capabilities = [...member.capabilities, 'reply-v2'];
+        }
+        const now = new Date().toISOString();
+        for (const [index, text] of ['original reply', 'new composer reply'].entries()) {
+          const seq = index + 1;
+          app.messages.set(seq, { seq, clientMsgId: crypto.randomUUID(), senderId: session.vault.identity.publicBundle.deviceId,
+            acceptedAt: now, status: 'sent', payload: { v: 1, kind: 'text', text, sentAt: now } });
+        }
+        app.beginReply(app.messages.get(1));
+        window.f.gateDownload = true;
+      });
     }
     await click(role === 'creator' ? '仅下载' : '下载并发送');
     if(role==='joiner'&&!large){
@@ -266,7 +315,13 @@ try {
       assert.ok(queuedGeometry.every(row=>row.height>=100&&row.width>=100&&row.statusInside&&row.center<2), `Queued videos keep real card geometry ${JSON.stringify(queuedGeometry)}`);
       assert.ok(queuedGeometry.at(-1).bottom<=queuedGeometry.at(-1).composerTop-4, 'Last queued video clears the composer');
 
-      await page.evaluate(()=>{window.f.queuedNodes=[...window.f.app.linkVideoQueued.values()].map(row=>row.view.element);window.f.gateDownload=false;window.f.resumeDownload();});
+      await page.evaluate(() => {
+        const { app } = window.f;
+        window.f.queuedNodes = [...app.linkVideoQueued.values()].map(row => row.view.element);
+        app.beginReply(app.messages.get(2));
+        window.f.gateDownload = false;
+        window.f.resumeDownload();
+      });
     }
     if (role === 'creator') {
       await page.waitForFunction(() => Boolean(window.f.resumeDownload));
@@ -277,7 +332,10 @@ try {
       await page.locator('.link-video-resume').filter({ hasText: '已保存到我的下载' }).click();
       await sheet.getByRole('status').filter({ hasText: '已保存到我的下载' }).waitFor();
       assert.equal(await sheet.getByRole('button', { name:'发送至聊天', exact:true }).count(), 0);
-      await click('我的下载');
+      await click('查看视频');
+      await expect(sheet.locator('video[controls]')).toBeVisible();
+      assert.equal(await sheet.locator('video').evaluate(video => video.autoplay), false);
+      await click('返回');
       await sheet.locator('.link-video-tile').click();
       assert.equal(await sheet.locator('.link-video-tile.concealed').count(),0,'First tap only reveals the private cover');
       await sheet.locator('.link-video-tile').click();
@@ -353,6 +411,22 @@ try {
       await sheet.getByRole('status').filter({ hasText: '有设备的旧版仅支持 256 MiB 以内的视频；发送此原件前需更新该设备' }).waitFor({ timeout: 240000 });
       assert.equal(await page.evaluate(() => window.f.uploads.size), 0);
       await page.evaluate(() => {
+        const get = IDBObjectStore.prototype.get;
+        window.f.largeOriginalReads = 0;
+        IDBObjectStore.prototype.get = function (...args) {
+          if (this.name === 'linkVideoParts') window.f.largeOriginalReads++;
+          return get.apply(this, args);
+        };
+        window.f.restorePartReads = () => { IDBObjectStore.prototype.get = get; };
+        window.f.recreate();
+      });
+      const waiting = page.locator('.link-video-resume[data-phase="waiting"]');
+      await expect(waiting).toContainText('256 MiB');
+      assert.equal(await waiting.locator('.link-task-progress').evaluate(ring => getComputedStyle(ring).animationName), 'none');
+      assert.equal(await page.evaluate(() => window.f.largeOriginalReads), 0, 'Recovered large original stays encrypted while awaiting an upgrade');
+      await waiting.click();
+      await page.evaluate(() => {
+        window.f.restorePartReads();
         for (const member of window.f.session.vault.members) if(member.deviceId!==window.f.session.vault.identity.publicBundle.deviceId) member.capabilities.push('large-video-v1');
       });
       await click('重试');
@@ -376,7 +450,7 @@ try {
       const rows = await vault.listLinkVideos(session, signal),
         outbox = await vault.loadOutbox(session);
       const { decryptFileAttachment } = await import('/src/lib/file-crypto.ts');
-      if(outbox.some(item=>item.payload.v!==1||item.payload.videoPreview))throw Error('An older file client must receive the established payload without optional preview metadata');
+      if(outbox.some(item=>item.payload.v!==(item.payload.replyTo ? 2 : 1)||item.payload.videoPreview))throw Error('An older file client must receive the established payload without optional preview metadata');
       // Each selected video owns distinct ciphertext, even when chunk indexes
       // coincide. Verify every complete attachment against its own blob ID.
       for (const item of outbox) {
@@ -499,7 +573,18 @@ try {
       assert.equal(resent.pending,0);
       assert.equal(resent.shared,true);
     }
-    if(role==='joiner'&&!large)assert.equal(await page.evaluate(()=>window.f.queuedNodes.every(node=>node.isConnected&&document.querySelector(`[data-client-msg-id="${node.dataset.clientMsgId}"]`)===node)),true,'Sending retains the queued article nodes');
+    if (role === 'joiner' && !large) {
+      assert.equal(await page.evaluate(()=>window.f.queuedNodes.every(node=>node.isConnected&&document.querySelector(`[data-client-msg-id="${node.dataset.clientMsgId}"]`)===node)),true,'Sending retains the queued article nodes');
+      const replies = await page.evaluate(async () => {
+        const { app, vault, session, queuedNodes } = window.f;
+        const outbox = await vault.loadOutbox(session);
+        const references = queuedNodes.map(node => outbox.find(item => item.clientMsgId === node.dataset.clientMsgId).payload.replyTo?.clientMsgId ?? null);
+        return { references, original: app.messages.get(1).clientMsgId, composer: app.replyTarget?.clientMsgId,
+          next: app.messages.get(2).clientMsgId };
+      });
+      assert.deepEqual(replies.references, [replies.original, null], 'Only the first selected clip uses the reply captured at enqueue');
+      assert.equal(replies.composer, replies.next, 'The newer composer reply survives the entire queued batch');
+    }
     if (role === 'creator') {
       // A foreground-only fallback detaches when the privacy curtain closes.
       await click('返回聊天');

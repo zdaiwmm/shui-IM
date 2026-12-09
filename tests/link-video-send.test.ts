@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const intent = vi.hoisted(() => ({ pending: false, cancelled: false }));
+const intent = vi.hoisted(() => ({ pending: false, cancelled: false, generation: 'first' }));
 vi.mock('../src/lib/vault', () => ({
-  setLinkVideoPendingSend: async (_session: unknown, _id: string, pending: boolean) => {
+  setLinkVideoPendingSend: async (_session: unknown, _id: string, pending: boolean, expectedGeneration?: string) => {
+    if (expectedGeneration && expectedGeneration !== intent.generation) throw new DOMException('Send superseded', 'AbortError');
     if (pending && intent.cancelled) throw new DOMException('Send cancelled', 'AbortError');
     intent.pending = pending;
   },
@@ -10,7 +11,7 @@ vi.mock('../src/lib/vault', () => ({
 import { withSavedLinkVideoSend } from '../src/lib/link-video-send';
 import type { VaultSession } from '../src/lib/vault';
 
-afterEach(() => { intent.pending = false; intent.cancelled = false; });
+afterEach(() => { intent.pending = false; intent.cancelled = false; intent.generation = 'first'; });
 const session = {} as VaultSession;
 
 describe('saved video send handoff', () => {
@@ -42,6 +43,22 @@ describe('saved video send handoff', () => {
       prepared = true; return true;
     })).rejects.toMatchObject({ name: 'AbortError' });
     expect(prepared).toBe(false);
+  });
+
+  it('refuses a superseded generation before file preparation', async () => {
+    const send = vi.fn(async () => true);
+    intent.generation = 'second';
+    await expect(withSavedLinkVideoSend(session, 'video', new AbortController().signal, send, 'first'))
+      .rejects.toMatchObject({ name: 'AbortError' });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('preserves a newer send when the earlier handoff finishes late', async () => {
+    await expect(withSavedLinkVideoSend(session, 'video', new AbortController().signal, async () => {
+      intent.generation = 'second';
+      return true;
+    }, 'first')).rejects.toMatchObject({ name: 'AbortError' });
+    expect(intent.pending).toBe(true);
   });
 
   it('retains acceptance interrupted before cleanup so recovery can deduplicate the same ID', async () => {

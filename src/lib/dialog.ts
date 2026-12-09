@@ -9,6 +9,7 @@ type DialogOptions = {
   beforeClose?: () => boolean;
   onClose?: () => void;
   presentation?: 'sheet';
+  draggableHandle?: boolean;
 };
 
 type CloseOptions = { animate?: boolean; restoreFocus?: boolean };
@@ -43,7 +44,7 @@ export function mountDialog(sheet: HTMLElement, options: DialogOptions) {
     else if (!existing) panel.prepend(handle);
     // Security forms keep their existing close semantics. The named handle is
     // an accessible button; only already-draggable sheets own drag gestures.
-    handle.addEventListener('click', () => close(), { signal: sheetEvents.signal });
+    if (!options.draggableHandle) handle.addEventListener('click', () => close(), { signal: sheetEvents.signal });
   }
   // Reopening a retiring shared surface transfers only presentation values,
   // never old content, callbacks or focus ownership.
