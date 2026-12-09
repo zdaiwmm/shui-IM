@@ -385,7 +385,7 @@ html:has(#app > :is(.room-unlock-page,.numeric-password-page)):has(#app > .confi
 #app .image-viewer :is(.viewer-control,.viewer-nav,.viewer-motion-toggle,.viewer-video-timeline) { border:0; box-shadow:none; background:#242124cc; }
 #app .image-viewer :is(.viewer-header,.viewer-video-controls,.viewer-nav,.viewer-motion-toggle) { transition:opacity 180ms ease,visibility 0s; }
 #app .image-viewer[data-video-controls=hidden]:not(:has(:focus-visible)) :is(.viewer-header,.viewer-video-controls) { transition:opacity 180ms ease,visibility 0s 180ms; }
-#app .idle-lock-fill { background:color-mix(in oklch,var(--accent) 20%,var(--surface-raised)); box-shadow:inset -1px 0 color-mix(in oklch,var(--accent) 28%,transparent); }
+#app .idle-lock-fill { background:color-mix(in oklch,var(--accent) 20%,var(--surface-overlay)); box-shadow:inset -1px 0 color-mix(in oklch,var(--accent) 28%,transparent); }
 #app.form-input-editing { overscroll-behavior:none; }
 #app.form-input-editing .form-input-panel { overscroll-behavior:none; }
 #app.form-input-editing .form-input-panel :is(input,textarea) { overscroll-behavior:contain; }
