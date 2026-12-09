@@ -19,14 +19,18 @@
   const get=id=>transaction('readonly',(tx,done)=>{const r=tx.objectStore('tasks').get(id);r.onsuccess=()=>done(r.result);});
   async function roomFor(bytes){
     const estimate=typeof navigator!=='undefined'&&navigator.storage?.estimate?await navigator.storage.estimate().catch(()=>null):null;
-    if(estimate&&Math.min(estimate.quota??Infinity,10*1024**3)-(estimate.usage??0)<bytes+64*1024**2)throw Error('Transfer storage full');
+    if(estimate&&Math.min(estimate.quota??Infinity,10*1024**3)-(estimate.usage??0)<bytes+64*1024**2)throw Object.assign(Error('Transfer storage full'), {name:'QuotaExceededError'});
   }
   async function update(id,fields,part){return transaction('readwrite',(tx,done)=>{const store=tx.objectStore('tasks'),r=store.get(id);
     r.onsuccess=()=>{if(!r.result||r.result.state==='cancelled'){tx.abort();return;}
-      store.put({...r.result,...fields,updated:Date.now()});if(part)tx.objectStore('parts').put(part);done();};});}
+      const next={...r.result,...fields,updated:Date.now()};
+      if(fields.state&&fields.state!=='paused')delete next.errorCode;
+      store.put(next);if(part)tx.objectStore('parts').put(part);done();};});}
   async function runSource(task,signal,source){
     const id=task.id,limit=2*1024**3,chunk=1024**2;
     let response,reader;
+    // Never persist a fetch/IDB exception, response text, or source grant.
+    let errorCode='network';
     try{
       const url=new URL(source?.url??'');
       if(url.origin!=='https://video.twimg.com'||url.username||url.password||!url.pathname.endsWith('.mp4')
@@ -45,7 +49,9 @@
       if(offset && !task.etag){await update(id,{state:'restart'});return;}
       response=await fetch(url.href,{signal,credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',
         ...(offset?{headers:{Range:`bytes=${offset}-`,'If-Range':task.etag}}:{})});
-      if(!response.ok||!response.body)throw Error('Source paused');
+      if(offset && response.status===416){await update(id,{state:'restart'});return;}
+      if(!response.ok){errorCode='http_status';throw Error('Source paused');}
+      if(!response.body){errorCode='truncated';throw Error('Source body missing');}
       const etag=response.headers.get('etag');
       const strong=typeof etag==='string'&&/^"[\x21\x23-\x7e]{1,200}"$/.test(etag);
       let total=Number(response.headers.get('content-length'))||0;
@@ -55,8 +61,9 @@
           await response.body.cancel();await update(id,{state:'restart'});return;
         }
         total=Number(range[3]);
-      }else if(response.status!==200)throw Error('Invalid source response');
-      if(total>limit||total<0||!Number.isSafeInteger(total))throw Error('Source too large');
+      }else if(response.status!==200){errorCode='http_status';throw Error('Invalid source response');}
+      if(total>limit){errorCode='too_large';throw Error('Source too large');}
+      if(total<0||!Number.isSafeInteger(total)){errorCode='truncated';throw Error('Invalid source size');}
       await update(id,{state:'running',originalSize:total,etag:strong?etag:undefined});
       let received=offset,index=offset/chunk,pending=new Uint8Array(chunk),used=0;
       const commit=async(size,final=false)=>{
@@ -70,16 +77,17 @@
       reader=response.body.getReader();
       while(true){
         const part=await reader.read();if(part.done)break;
-        if(received+part.value.byteLength>limit||total&&received+part.value.byteLength>total)throw Error('Source size mismatch');
+        if(received+part.value.byteLength>limit){errorCode='too_large';throw Error('Source too large');}
+        if(total&&received+part.value.byteLength>total){errorCode='truncated';throw Error('Source size mismatch');}
         for(let start=0;start<part.value.byteLength;){const length=Math.min(chunk-used,part.value.byteLength-start);
           pending.set(part.value.subarray(start,start+length),used);start+=length;used+=length;received+=length;
           if(used===chunk)await commit(chunk);
         }
       }
-      if(!received||total&&received!==total)throw Error('Source incomplete');
+      if(!received||total&&received!==total){errorCode='truncated';throw Error('Source incomplete');}
       if(used){await commit(used,true);return;}
       await update(id,{state:'done',originalSize:received,chunkCount:index,receivedBytes:received});
-    }catch{await update(id,{state:'paused'}).catch(()=>{});}
+    }catch(error){await update(id,{state:'paused',errorCode:error?.name==='QuotaExceededError'?'quota':errorCode}).catch(()=>{});}
     finally{await reader?.cancel().catch(()=>{});reader?.releaseLock();if(!reader)await response?.body?.cancel().catch(()=>{});}
   }
   async function exactBytes(response,expected){

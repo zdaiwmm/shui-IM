@@ -748,3 +748,6 @@ html[data-keyboard-open='true'] #app .chat-header :is(.icon-button, .space-heart
 #app .voice-bubble .message-reply-quote {
   max-width: calc(100% - 22px); margin: 8px 11px 4px;
 }
+
+#app .link-video-sheet.is-visible .link-video-panel[data-sheet-panel] { transform: translateY(var(--sheet-drag, 0px)); }
+#app .link-video-sheet .link-video-panel.is-dragging { transition: none; }

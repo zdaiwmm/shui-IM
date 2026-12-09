@@ -91,6 +91,20 @@ describe('isolated ciphertext worker',()=>{
     expect([...new Uint8Array(plain)]).toEqual([73,73,73,73,73]);
     const persisted=JSON.stringify([...fixture.tasks.values()]);expect(persisted).not.toContain('video.twimg.com');expect(persisted).not.toContain('ivPrefix');
   });
+  it.each([
+    ['http_status', () => new Response('private failure body', {status:403})],
+    ['too_large', () => new Response('x', {headers:{'Content-Length':String(2**31+1)}})],
+    ['truncated', () => new Response('x', {headers:{'Content-Length':'2'}})],
+    ['network', () => {throw Error('private failure body https://video.twimg.com/private.mp4');}],
+    ['quota', () => {throw Object.assign(Error('private failure body'), {name:'QuotaExceededError'});}],
+  ] as const)('stores only an allowlisted source failure code for %s', async (code, response) => {
+    const input = {...task('source'), chunkSize:1024**2, originalSize:0, chunkCount:0, token:''};
+    const fixture = await worker(input, async () => response());
+    await fixture.run({url:'https://video.twimg.com/private.mp4',keyBytes:new Uint8Array(32),ivPrefix:new Uint8Array(8)});
+    const saved = fixture.tasks.get(input.id);
+    expect(saved).toMatchObject({state:'paused',errorCode:code});
+    expect(JSON.stringify(saved)).not.toMatch(/private failure body|twimg|keyBytes|ivPrefix/);
+  });
   it('imports a one-time source buffer and erases it before fetching or retaining the job',async()=>{
     const input={...task('source'),chunkSize:1024**2,originalSize:0,chunkCount:0,token:''};
     const raw=crypto.getRandomValues(new Uint8Array(32)),keyBytes=raw.slice(),prefix=new Uint8Array(8);
@@ -121,11 +135,11 @@ describe('isolated ciphertext worker',()=>{
     expect(await fixture.run({keyBytes},'https://untrusted.invalid/')).toEqual([]);
     expect([...keyBytes]).toEqual(Array(32).fill(0));expect(fixture.tasks.get(input.id)).toEqual(input);
   });
-  it('requires a new source generation when the origin ignores Range',async()=>{
+  it.each([200,416])('requires a new source generation when the origin answers Range with %i',async(status)=>{
     const input={...task('source'),chunkSize:1024**2,originalSize:2*1024**2,receivedBytes:1024**2,chunkCount:0,token:'',etag:'"old"'};
     const key=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt']);
     let headers:any;
-    const fixture=await worker(input,async(_url,init)=>{headers=init.headers;return new Response(new Uint8Array(4),{status:200,headers:{etag:'"new"'}});});
+    const fixture=await worker(input,async(_url,init)=>{headers=init.headers;return new Response(new Uint8Array(4),{status,headers:{etag:'"new"'}});});
     await fixture.run({url:'https://video.twimg.com/example.mp4',key,ivPrefix:new Uint8Array(8)});
     expect(headers).toMatchObject({Range:`bytes=${1024**2}-`,'If-Range':'"old"'});
     expect(fixture.tasks.get(input.id).state).toBe('restart');expect(fixture.parts.size).toBe(0);

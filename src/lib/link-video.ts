@@ -1,4 +1,6 @@
 import { uiLiteral } from './language';
+import { MAX_IMAGE_BYTES, MAX_VIDEO_BYTES } from './message-payload';
+import type { LinkVideoBatch } from './vault';
 
 export interface LinkClip {
   key: string;
@@ -8,6 +10,14 @@ export interface LinkClip {
   duration: number;
 }
 export { MAX_VIDEO_BYTES as LOCAL_VIDEO_LIMIT } from './message-payload';
+
+type RecoveryOrder = { id: string; created: number } & Partial<LinkVideoBatch>;
+export function compareLinkVideoRecoveryOrder(a: RecoveryOrder, b: RecoveryOrder): number {
+  return (a.batchCreatedAt ?? a.created) - (b.batchCreatedAt ?? b.created)
+    || (a.batchId ?? a.id).localeCompare(b.batchId ?? b.id)
+    || (a.orderIndex ?? 0) - (b.orderIndex ?? 0)
+    || a.id.localeCompare(b.id);
+}
 
 export function postId(input: string): string | undefined {
   try {
@@ -145,6 +155,23 @@ export async function compactMp4(file: File, signal: AbortSignal): Promise<File>
   return keep < file.size
     ? new File([file.slice(0, keep)], file.name, { type: file.type, lastModified: file.lastModified })
     : file;
+}
+export class LinkVideoWaitingForUpgrade extends Error {
+  constructor() {
+    super(uiLiteral('有设备的旧版仅支持 256 MiB 以内的视频；发送此原件前需更新该设备'));
+  }
+}
+
+/** Check the album metadata before decrypting the potentially large local original. */
+export async function readLinkVideoForSend(size: number, largeVideoReady: () => boolean, signal: AbortSignal,
+  readOriginal: () => Promise<File>): Promise<File> {
+  signal.throwIfAborted();
+  if (size > MAX_IMAGE_BYTES && !largeVideoReady()) throw new LinkVideoWaitingForUpgrade();
+  const file = await readOriginal();
+  const packed = await compactMp4(file, signal);
+  signal.throwIfAborted();
+  if (packed.size > MAX_VIDEO_BYTES) throw Error(uiLiteral('单个视频不能超过 2 GiB'));
+  return packed;
 }
 export async function clipSize(clip: LinkClip, signal: AbortSignal): Promise<number | undefined> {
   const response = await fetch(clip.url, {

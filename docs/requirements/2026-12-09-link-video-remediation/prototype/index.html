@@ -1,0 +1,1450 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-qr-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Quiet Room · 链接视频重构高保真原型 V4</title>
+<style>
+  /* === Exact Quiet Room design-tokens.css (origin/main 3d540b3b) === */
+  :root {
+    --font-ui: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Segoe UI", sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --shell-bg: #eef1ed;
+    --shell-card: #ffffff;
+    --shell-border: #d9e0d9;
+    --shell-ink: #18231c;
+    --shell-muted: #536159;
+  }
+  [data-qr-theme="light"] .qr-device,
+  .qr-device[data-theme="light"] {
+    --paper: #f2f5f1;
+    --paper-pure: #ffffff;
+    --surface: #e8eee7;
+    --surface-raised: #ffffff;
+    --ink: #18231c;
+    --ink-muted: #536159;
+    --ink-faint: #647168;
+    --line: #dce3dc;
+    --line-strong: #85978a;
+    --accent: #34784a;
+    --accent-hover: #28643c;
+    --accent-soft: #e0efdf;
+    --action-surface: #34784a;
+    --action-ink: #ffffff;
+    --incoming: #ffffff;
+    --outgoing: #e0ffc6;
+    --message-time: #67726b;
+    --message-time-outgoing: #3c783b;
+    --danger: #b8322a;
+    --danger-fill: #be3730;
+    --danger-soft: #fbeeed;
+    --warning: #875a08;
+    --warning-soft: #fff4d6;
+    --info: #245ea8;
+    --info-soft: #edf4ff;
+    --composer-surface: #bce8cf;
+    --chat-wallpaper: radial-gradient(ellipse at 0 0, #cad381, transparent 68%),
+      radial-gradient(ellipse at 100% 0, #89be87, transparent 65%),
+      radial-gradient(ellipse at 0 100%, #66ab84, transparent 65%),
+      linear-gradient(110deg, #cad381, #d0d7b2);
+    --backdrop: rgba(12, 18, 16, 0.34);
+  }
+  [data-qr-theme="dark"] .qr-device,
+  .qr-device[data-theme="dark"] {
+    --paper: #141214;
+    --paper-pure: #242124;
+    --surface: #2c282d;
+    --surface-raised: #292529;
+    --ink: #f4f0f4;
+    --ink-muted: #bcb1bd;
+    --ink-faint: #ada1ae;
+    --line: #3c353e;
+    --line-strong: #7f7183;
+    --accent: #ba92f5;
+    --accent-hover: #c9a9f7;
+    --accent-soft: #382c47;
+    --action-surface: #7950bd;
+    --action-ink: #ffffff;
+    --incoming: #342234;
+    --outgoing: #7843c7;
+    --message-time: #c3b4c5;
+    --message-time-outgoing: #fefeff;
+    --danger: #f08780;
+    --danger-fill: #923c38;
+    --danger-soft: #3c2124;
+    --warning: #ffd27a;
+    --warning-soft: #3d2d12;
+    --info: #9fc6ff;
+    --info-soft: #192c45;
+    --composer-surface: #242424;
+    --chat-wallpaper: radial-gradient(ellipse at 15% 15%, #2a1d35, transparent 65%),
+      radial-gradient(ellipse at 85% 85%, #1d1424, transparent 65%),
+      linear-gradient(160deg, #121014, #0c0a0e);
+    --backdrop: rgba(0, 0, 0, 0.56);
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    font-family: var(--font-ui);
+    background: var(--shell-bg);
+    color: var(--shell-ink);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* === Interactive Workbench Header === */
+  .workbench {
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: 20px 20px 40px;
+  }
+  .wb-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+    padding: 14px 18px;
+    background: var(--shell-card);
+    border: 1px solid var(--shell-border);
+    border-radius: 16px;
+  }
+  .wb-title h1 { margin: 0; font-size: 17px; font-weight: 700; }
+  .wb-title p { margin: 3px 0 0; font-size: 12px; color: var(--shell-muted); }
+  .wb-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .wb-pill {
+    border: 1px solid var(--shell-border);
+    background: #f6f8f6;
+    color: var(--shell-ink);
+    border-radius: 10px;
+    padding: 7px 12px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .wb-pill.active {
+    background: #34784a;
+    color: #fff;
+    border-color: #34784a;
+  }
+
+  .wb-tabs {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    padding-bottom: 10px;
+    margin-bottom: 14px;
+  }
+  .wb-tab {
+    flex: none;
+    border: 1px solid var(--shell-border);
+    background: var(--shell-card);
+    color: var(--shell-ink);
+    border-radius: 999px;
+    padding: 8px 14px;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .wb-tab.active {
+    background: #18231c;
+    color: #fff;
+    border-color: #18231c;
+  }
+
+  .wb-stage {
+    display: grid;
+    grid-template-columns: auto minmax(280px, 1fr);
+    gap: 24px;
+    align-items: start;
+  }
+  @media (max-width: 820px) {
+    .wb-stage { grid-template-columns: 1fr; justify-items: center; }
+  }
+
+  /* === Annotation Sidebar === */
+  .wb-notes {
+    background: var(--shell-card);
+    border: 1px solid var(--shell-border);
+    border-radius: 16px;
+    padding: 18px 20px;
+    width: 100%;
+  }
+  .wb-notes h2 { margin: 0 0 8px; font-size: 16px; }
+  .wb-notes .sub { margin: 0 0 14px; font-size: 12.5px; color: var(--shell-muted); line-height: 1.55; }
+  .wb-substates {
+    display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px;
+  }
+  .wb-subbtn {
+    border: 1px solid var(--shell-border);
+    background: #f7f9f7;
+    color: var(--shell-ink);
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .wb-subbtn.active {
+    background: #e0efdf;
+    border-color: #34784a;
+    color: #246b45;
+    font-weight: 700;
+  }
+  .callout-list { display: grid; gap: 10px; }
+  .callout-item {
+    display: grid;
+    grid-template-columns: 24px 1fr;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: #f6f8f6;
+    border: 1px solid #e4eae4;
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+  .callout-num {
+    width: 24px; height: 24px; border-radius: 50%;
+    background: #34784a; color: #fff;
+    display: grid; place-items: center;
+    font-size: 12px; font-weight: 700;
+  }
+  .callout-item strong { display: block; margin-bottom: 2px; font-size: 13px; }
+  .callout-item .diff { color: var(--shell-muted); }
+  .tag-badge {
+    display: inline-block; padding: 1px 6px; border-radius: 6px;
+    font-size: 11px; font-weight: 700; margin-left: 4px;
+    background: #e0efdf; color: #246b45;
+  }
+  .tag-badge.p0 { background: #fbeeed; color: #b8322a; }
+  .tag-badge.p1 { background: #fff4d6; color: #875a08; }
+
+  /* === iPhone 16 Pro Device Frame (390 x 844 scaled cleanly) === */
+  .qr-device {
+    position: relative;
+    width: 390px;
+    height: 780px;
+    border-radius: 44px;
+    border: 8px solid #1a1f1c;
+    background: var(--paper);
+    color: var(--ink);
+    overflow: hidden;
+    box-shadow: 0 24px 60px rgba(18, 28, 22, 0.22);
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+  }
+  .qr-device[data-theme="dark"] {
+    border-color: #2f2b33;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+  }
+
+  /* iOS Status Bar */
+  .ios-status {
+    height: 44px;
+    padding: 12px 26px 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--ink);
+    background: var(--composer-surface);
+    position: relative;
+    z-index: 5;
+    flex-shrink: 0;
+  }
+  .ios-status.gallery-bg { background: var(--paper); }
+  .ios-status .island {
+    position: absolute; left: 50%; top: 9px; transform: translateX(-50%);
+    width: 102px; height: 26px; border-radius: 16px; background: #0e1110;
+  }
+  .ios-icons { display: flex; gap: 5px; align-items: center; font-size: 11px; }
+
+  /* === Quiet Room Chat Background === */
+  .qr-chat {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    background: var(--chat-wallpaper);
+    overflow: hidden;
+  }
+  .qr-chat-header {
+    height: 52px;
+    padding: 4px 12px;
+    background: var(--composer-surface);
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .qr-header-left { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+  .qr-avatar {
+    width: 34px; height: 34px; border-radius: 50%;
+    background: var(--accent-soft); color: var(--accent);
+    display: grid; place-items: center; font-weight: 700; font-size: 14px;
+    flex-shrink: 0;
+  }
+  .qr-room-meta strong { display: block; font-size: 14px; line-height: 1.25; }
+  .qr-room-meta span { font-size: 11px; color: var(--ink-muted); }
+
+  /* Notice Rail Capsule (exact notice-rail.css styling) */
+  .notice-capsule {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 36px;
+    max-width: 245px;
+    padding: 0 11px;
+    border-radius: 18px;
+    background: linear-gradient(105deg, var(--accent-soft), var(--surface-raised));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent), 0 4px 12px rgba(0,0,0,0.08);
+    color: var(--ink);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    border: 0;
+    font-family: inherit;
+  }
+  .notice-capsule.error {
+    background: var(--danger-soft);
+    box-shadow: inset 0 0 0 1px var(--danger);
+    color: var(--danger);
+  }
+  .notice-capsule.done {
+    background: linear-gradient(105deg, var(--accent-soft), var(--surface-raised));
+  }
+  .task-ring {
+    position: relative; width: 22px; height: 22px; flex: none;
+    color: var(--accent);
+  }
+  .notice-capsule.error .task-ring { color: var(--danger); }
+  .task-ring svg { width: 22px; height: 22px; transform: rotate(-90deg); fill: none; stroke-width: 2.2; }
+  .task-ring .track { stroke: currentColor; opacity: 0.2; }
+  .task-ring .prog { stroke: currentColor; stroke-linecap: round; }
+  .task-ring i {
+    position: absolute; inset: 0; display: grid; place-items: center;
+    font-style: normal; font-size: 11px; font-weight: 800;
+  }
+  .notice-capsule .lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .qr-icon-btn {
+    width: 36px; height: 36px; border-radius: 50%;
+    border: 0; background: transparent; color: var(--ink);
+    display: grid; place-items: center; flex-shrink: 0; cursor: pointer;
+  }
+
+  /* Chat Messages */
+  .qr-messages {
+    flex: 1;
+    padding: 14px 14px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    overflow: hidden;
+  }
+  .msg {
+    max-width: 82%;
+    padding: 9px 12px;
+    border-radius: 16px;
+    font-size: 14px;
+    line-height: 1.45;
+    position: relative;
+  }
+  .msg.in {
+    align-self: flex-start;
+    background: var(--incoming);
+    border-bottom-left-radius: 5px;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.06);
+  }
+  .msg.out {
+    align-self: flex-end;
+    background: var(--outgoing);
+    border-bottom-right-radius: 5px;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.06);
+  }
+  .msg .time {
+    display: block; text-align: right; font-size: 10.5px;
+    margin-top: 3px; color: var(--message-time);
+  }
+  .msg.out .time { color: var(--message-time-outgoing); }
+
+  /* Video Bubble & Queued Placeholder */
+  .video-bubble {
+    align-self: flex-end;
+    width: 248px;
+    border-radius: 16px;
+    overflow: hidden;
+    background: var(--surface-raised);
+    border: 1px solid var(--line);
+    box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+    position: relative;
+  }
+  .video-bubble-reply {
+    margin: 6px 6px 0;
+    padding: 5px 8px;
+    border-left: 3px solid var(--accent);
+    background: var(--accent-soft);
+    border-radius: 6px;
+    font-size: 11px;
+    color: var(--ink-muted);
+  }
+  .video-bubble-reply strong { color: var(--accent); display: block; font-size: 11px; }
+  .video-bubble-stage {
+    position: relative;
+    height: 150px;
+    background: var(--surface);
+    display: grid;
+    place-items: center;
+  }
+  .video-bubble-stage.cover-art {
+    background: linear-gradient(135deg, #273c32, #4d7860);
+  }
+  .video-bubble-stage.blurred::before {
+    content: "";
+    position: absolute; inset: 0;
+    background: radial-gradient(circle at 35% 40%, #86b394, #284234 70%);
+    filter: blur(18px);
+    transform: scale(1.1);
+  }
+  .dur-chip {
+    position: absolute; top: 8px; left: 8px;
+    padding: 2px 7px; border-radius: 999px;
+    background: rgba(18, 26, 21, 0.72);
+    color: #fff; font-size: 11px; font-weight: 600;
+    font-variant-numeric: tabular-nums; z-index: 2;
+  }
+  .send-id-tag {
+    position: absolute; top: 8px; right: 8px;
+    padding: 2px 6px; border-radius: 6px;
+    background: rgba(52, 120, 74, 0.88);
+    color: #fff; font-size: 10px; font-family: var(--font-mono); z-index: 2;
+  }
+  .bubble-capsule {
+    position: relative; z-index: 2;
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 7px 12px; border-radius: 999px;
+    background: rgba(18, 26, 21, 0.78);
+    color: #fff; font-size: 12px; font-weight: 600;
+  }
+  .bubble-capsule.err {
+    background: rgba(184, 50, 42, 0.92);
+  }
+  .bubble-capsule-btn {
+    border: 0; background: rgba(255,255,255,0.2); color: #fff;
+    border-radius: 999px; padding: 3px 9px; font-size: 11px; font-weight: 700;
+    cursor: pointer; font-family: inherit;
+  }
+
+  /* Composer Bar with Active Reply Draft */
+  .qr-composer {
+    background: var(--composer-surface);
+    border-top: 1px solid var(--line);
+    padding: 8px 10px 18px;
+    flex-shrink: 0;
+  }
+  .reply-draft-bar {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 6px 10px; margin-bottom: 6px;
+    background: var(--surface-raised);
+    border-left: 3px solid var(--accent);
+    border-radius: 10px;
+    font-size: 11.5px;
+  }
+  .reply-draft-bar strong { color: var(--accent); display: block; }
+  .reply-draft-bar span { color: var(--ink-muted); }
+  .composer-row {
+    display: flex; align-items: center; gap: 8px;
+  }
+  .composer-input {
+    flex: 1; height: 38px; border-radius: 19px;
+    background: var(--surface-raised);
+    border: 1px solid var(--line);
+    padding: 0 14px; display: flex; align-items: center;
+    font-size: 13.5px; color: var(--ink-muted);
+  }
+
+  /* === Half-Sheet Overlay & Panel (exact link-video.css: 570px, 18px radius) === */
+  .sheet-backdrop {
+    position: absolute;
+    inset: 0;
+    background: var(--backdrop);
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    z-index: 20;
+  }
+  .backdrop-hint {
+    margin: auto auto 10px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(0,0,0,0.48);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 500;
+    pointer-events: none;
+  }
+  .sheet-panel {
+    width: 100%;
+    height: 575px;
+    border-radius: 18px 18px 0 0;
+    background: var(--surface-raised);
+    color: var(--ink);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.16);
+    transform: translateY(var(--sheet-drag, 0px));
+    transition: transform 180ms cubic-bezier(.22,1,.36,1);
+  }
+  .sheet-handle {
+    height: 36px;
+    width: 100%;
+    border: 0; background: transparent;
+    display: grid; place-items: center;
+    cursor: grab; flex-shrink: 0;
+  }
+  .sheet-handle span {
+    width: 38px; height: 4px; border-radius: 999px;
+    background: var(--line-strong); opacity: 0.65;
+  }
+  .sheet-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 14px 8px 20px;
+    flex-shrink: 0;
+  }
+  .sheet-head h2 { margin: 0; font-size: 20px; font-weight: 600; line-height: 28px; }
+  .text-link-btn {
+    border: 0; background: transparent; color: var(--accent);
+    font-size: 13.5px; font-weight: 600; min-height: 38px; padding: 0 8px;
+    border-radius: 10px; cursor: pointer; font-family: inherit;
+  }
+  .sheet-body {
+    flex: 1; overflow-y: auto; padding: 2px 20px 14px;
+    min-height: 0;
+  }
+  .sheet-footer {
+    border-top: 1px solid var(--line);
+    padding: 12px 20px 20px;
+    display: flex; flex-wrap: wrap; gap: 10px;
+    background: var(--surface-raised);
+    flex-shrink: 0;
+  }
+  .btn-primary, .btn-secondary, .btn-danger {
+    flex: 1; min-height: 46px; border-radius: 12px;
+    font-size: 13.5px; font-weight: 600; cursor: pointer;
+    font-family: inherit; padding: 0 10px; white-space: nowrap;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  }
+  .btn-primary {
+    border: 0; background: var(--action-surface); color: var(--action-ink);
+  }
+  .btn-primary:disabled {
+    opacity: 0.42; cursor: not-allowed;
+  }
+  .btn-secondary {
+    background: var(--surface-raised); border: 1px solid var(--line); color: var(--ink);
+  }
+  .btn-danger {
+    border: 0; background: var(--danger-fill); color: #fff;
+  }
+  .footer-note {
+    flex-basis: 100%; margin: 0; font-size: 11px; line-height: 1.5; color: var(--ink-muted);
+  }
+  .footer-count-row {
+    flex-basis: 100%; display: flex; justify-content: space-between; align-items: center;
+    font-size: 12px; color: var(--ink-muted); margin-bottom: 2px;
+  }
+
+  /* Input Field */
+  .url-field {
+    display: flex; align-items: center; gap: 8px;
+    padding: 2px 6px 2px 12px;
+    border-radius: 12px;
+    background: var(--surface);
+    border: 1px solid transparent;
+  }
+  .url-field.is-error { border-color: var(--danger); background: var(--danger-soft); }
+  .url-field input {
+    flex: 1; min-width: 0; height: 42px; border: 0; background: transparent;
+    color: var(--ink); font-size: 15px; outline: none; font-family: inherit;
+  }
+  .clear-btn {
+    width: 34px; height: 34px; border-radius: 50%; border: 0;
+    background: transparent; color: var(--ink-muted);
+    display: grid; place-items: center; cursor: pointer;
+  }
+  .clear-btn[hidden] { display: none; }
+  .field-note { margin: 8px 0 10px; font-size: 12px; color: var(--ink-muted); line-height: 1.5; }
+  .inline-banner {
+    padding: 9px 11px; border-radius: 10px; font-size: 12px; line-height: 1.5;
+    margin: 8px 0 10px; display: flex; gap: 8px; align-items: flex-start;
+  }
+  .inline-banner.err { background: var(--danger-soft); color: var(--danger); border: 1px solid color-mix(in srgb, var(--danger) 30%, transparent); }
+  .inline-banner.warn { background: var(--warning-soft); color: var(--warning); border: 1px solid color-mix(in srgb, var(--warning) 30%, transparent); }
+  .inline-banner.info { background: var(--info-soft); color: var(--info); border: 1px solid color-mix(in srgb, var(--info) 28%, transparent); }
+
+  /* Skeleton Loading */
+  .skel-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 10px; }
+  .skel-card { border-radius: 12px; overflow: hidden; background: var(--surface); padding-bottom: 10px; }
+  .skel-thumb { height: 100px; background: linear-gradient(90deg, var(--surface) 20%, color-mix(in srgb, var(--line) 60%, var(--surface)) 50%, var(--surface) 80%); }
+  .skel-line { height: 11px; margin: 10px 10px 0; border-radius: 6px; background: var(--line); }
+  .skel-line.short { width: 55%; height: 9px; margin-top: 6px; }
+
+  /* Choice Grid (V3 2-column 100px cover + 22px numbered badge) */
+  .section-bar {
+    display: flex; align-items: center; justify-content: space-between;
+    margin: 4px 0 8px; font-size: 13px;
+  }
+  .choice-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .choice-card {
+    position: relative; border-radius: 12px; overflow: hidden;
+    background: var(--surface); border: 2px solid transparent;
+    text-align: left; padding: 0; cursor: pointer; color: var(--ink);
+    font-family: inherit;
+  }
+  .choice-card.selected { border-color: var(--accent); }
+  .choice-cover {
+    height: 100px; width: 100%; position: relative;
+    display: grid; place-items: center; color: #fff; font-size: 11px;
+  }
+  .choice-cover.art1 { background: linear-gradient(135deg, #2d5a47, #6da384); }
+  .choice-cover.art2 { background: linear-gradient(135deg, #3c4d6e, #7996be); }
+  .choice-cover.art3 { background: linear-gradient(135deg, #684938, #b88b68); }
+  .choice-check {
+    position: absolute; top: 7px; right: 7px;
+    width: 22px; height: 22px; border-radius: 50%;
+    border: 1px solid var(--line); background: var(--surface-raised);
+    color: var(--ink); font-size: 11px; font-weight: 700;
+    display: grid; place-items: center;
+  }
+  .choice-card.selected .choice-check {
+    background: var(--action-surface); color: var(--action-ink); border-color: var(--action-surface);
+  }
+  .choice-status-pill {
+    position: absolute; left: 7px; bottom: 7px;
+    padding: 2px 6px; border-radius: 6px;
+    background: rgba(18, 26, 21, 0.78); color: #fff; font-size: 10px; font-weight: 600;
+  }
+  .choice-info { padding: 8px; }
+  .choice-info strong { display: block; font-size: 12px; font-weight: 600; line-height: 1.4; }
+  .choice-info small { display: block; font-size: 11px; color: var(--ink-muted); margin-top: 2px; }
+
+  /* Batch & Resume Rows (58x45 cover + stage + progress) */
+  .batch-header {
+    display: flex; justify-content: space-between; align-items: center;
+    margin: 4px 0 8px; font-size: 13.5px;
+  }
+  .batch-row {
+    display: grid; grid-template-columns: 58px minmax(0, 1fr) auto;
+    gap: 11px; padding: 12px 0; align-items: center;
+    border-bottom: 1px solid var(--line);
+  }
+  .batch-thumb {
+    width: 58px; height: 45px; border-radius: 8px; overflow: hidden;
+    background: linear-gradient(135deg, #315e4b, #73a688);
+    display: grid; place-items: center; color: #fff; font-size: 10px;
+  }
+  .batch-thumb.b2 { background: linear-gradient(135deg, #405074, #849ec4); }
+  .batch-thumb.b3 { background: linear-gradient(135deg, #684938, #b88b68); }
+  .batch-meta strong { display: block; font-size: 13px; font-weight: 600; }
+  .batch-meta small { display: block; font-size: 11.5px; color: var(--ink-muted); margin: 2px 0 6px; }
+  .batch-meta small.err { color: var(--danger); }
+  .batch-meta small.ok { color: var(--accent); }
+  .prog-bar {
+    height: 5px; border-radius: 999px; background: var(--surface); overflow: hidden;
+  }
+  .prog-bar > i {
+    display: block; height: 100%; background: var(--accent); border-radius: 999px;
+  }
+  .prog-bar.err > i { background: var(--danger); }
+  .row-cancel-btn {
+    border: 1px solid var(--line); background: var(--surface-raised);
+    color: var(--ink-muted); border-radius: 8px;
+    padding: 5px 9px; font-size: 11.5px; font-weight: 600; cursor: pointer; font-family: inherit;
+  }
+
+  /* My Downloads Grid + Menu + Delete Confirm */
+  .dl-summary {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 8px 10px; border-radius: 10px; background: var(--surface);
+    font-size: 12px; color: var(--ink-muted); margin-bottom: 12px;
+  }
+  .dl-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .dl-card { position: relative; }
+  .dl-tile {
+    width: 100%; aspect-ratio: 1.45; border-radius: 12px; overflow: hidden;
+    position: relative; background: var(--surface);
+  }
+  .dl-tile-bg {
+    position: absolute; inset: 0;
+    background: radial-gradient(circle at 30% 35%, #79aa8b, #233c2e 75%);
+  }
+  .dl-tile-bg.alt { background: radial-gradient(circle at 60% 30%, #7d9bc9, #24334d 75%); }
+  .dl-tile.concealed .dl-tile-bg { filter: blur(18px); transform: scale(1.15); }
+  .lock-badge {
+    position: absolute; top: 6px; right: 6px; width: 24px; height: 24px;
+    border-radius: 7px; background: rgba(24, 35, 28, 0.82); color: #fff;
+    display: grid; place-items: center; font-size: 12px; z-index: 2;
+  }
+  .dl-foot {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-top: 5px; gap: 4px;
+  }
+  .dl-foot-text { min-width: 0; }
+  .dl-foot-text strong { display: block; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dl-foot-text small { font-size: 11px; color: var(--ink-muted); }
+  .dl-more-btn {
+    width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--surface); color: var(--ink); flex: none;
+    display: grid; place-items: center; cursor: pointer; font-weight: 700;
+  }
+  .float-menu {
+    position: absolute; right: 0; bottom: 38px; width: 162px; z-index: 6;
+    background: var(--surface-raised); border: 1px solid var(--line);
+    border-radius: 12px; box-shadow: 0 10px 28px rgba(0,0,0,0.18);
+    overflow: hidden;
+  }
+  .float-menu button {
+    width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line);
+    background: transparent; color: var(--ink); padding: 11px 12px;
+    font-size: 13px; font-weight: 500; cursor: pointer; font-family: inherit;
+  }
+  .float-menu button:last-child { border-bottom: 0; }
+  .float-menu button.danger { color: var(--danger); font-weight: 600; }
+
+  /* Safe Gallery Shell */
+  .gallery-shell {
+    flex: 1; display: flex; flex-direction: column; background: var(--paper); position: relative;
+  }
+  .gallery-header {
+    height: 52px; padding: 0 12px; border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .gallery-tabs {
+    display: flex; gap: 4px; background: var(--surface); padding: 3px; border-radius: 14px;
+  }
+  .gallery-tab {
+    padding: 5px 14px; border-radius: 11px; font-size: 12.5px; font-weight: 600; color: var(--ink-muted);
+  }
+  .gallery-tab.active { background: var(--surface-raised); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+  .gallery-grid {
+    padding: 12px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
+  }
+  .safe-tile {
+    aspect-ratio: 1; border-radius: 10px; overflow: hidden; position: relative;
+    background: var(--surface);
+  }
+
+  /* Single Download Success Card */
+  .success-hero {
+    display: grid; gap: 10px;
+  }
+  .success-preview {
+    width: 100%; aspect-ratio: 16 / 10; border-radius: 14px; overflow: hidden;
+    position: relative; background: linear-gradient(135deg, #27483a, #6ea183);
+  }
+  .success-preview.concealed .bg { position: absolute; inset: 0; background: inherit; filter: blur(18px); transform: scale(1.15); }
+  .play-hint {
+    position: absolute; inset: 0; display: grid; place-items: center; z-index: 2;
+  }
+  .play-hint span {
+    padding: 7px 14px; border-radius: 999px; background: rgba(18,26,21,0.75);
+    color: #fff; font-size: 12px; font-weight: 600;
+  }
+
+  /* Export Mode (for crisp 2x PNG capture of multi-card boards) */
+  body.export-board {
+    background: #eef1ed;
+    padding: 28px;
+  }
+  .export-grid {
+    display: flex;
+    gap: 28px;
+    align-items: flex-start;
+    justify-content: center;
+    width: max-content;
+  }
+  .export-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+  }
+  .export-caption {
+    text-align: center;
+    max-width: 390px;
+  }
+  .export-caption strong {
+    display: block; font-size: 15px; color: #18231c; margin-bottom: 3px;
+  }
+  .export-caption span {
+    font-size: 12.5px; color: #536159; line-height: 1.45;
+  }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script>
+const SCREENS = [
+  {
+    id: 'form-states',
+    tab: '1. 表单与识别态',
+    title: '链接输入、加载骨架、错误分级与 MLS 守卫',
+    desc: '解决空输入常驻清空按钮、识别中主体大片空白、无效链接挂无意义「重试」、以及旧式 MLS 未就绪时「下载并发送」未禁用等问题。',
+    substates: [
+      { id: 'loading', label: '识别中（骨架态）' },
+      { id: 'invalid', label: '无效链接（无重试）' },
+      { id: 'mls-wait', label: '旧式 MLS 未就绪' },
+    ],
+    callouts: [
+      { title: '清空按钮按内容显隐 + 规范化 URL 防误刷', badge: 'P2', text: '空输入隐藏清空按钮；忽略末尾空白变化，避免误触空格重拉 FxTwitter。' },
+      { title: '识别中骨架态替代大片空白', badge: 'P2', text: '隐藏空态后渲染 2 列封面骨架卡 + 顶部状态提示，消除“像卡死”的观感。' },
+      { title: '错误分级区分本机无效 vs 网络失败', badge: 'P1', text: '输入栏使用 --danger 高亮，本机链接格式错误不显示无意义的「重试」按钮；仅网络/远端失败显示「重试」。' },
+      { title: '旧式 MLS 未就绪仅禁用发送、保留「仅下载」', badge: 'P1', text: '保留合规的「仅下载」能力，禁用「下载并发送」并在页内说明原因，避免整段下完再被拒发。' },
+      { title: '跟手拖拽把手 + 遮罩点击收起/关闭', badge: 'P2', text: '修复 design-system.css:575 覆盖 --sheet-drag 导致拖不动，移除 dialog.ts 双 click 冲突，支持点击上方遮罩关闭/收起。' },
+    ],
+  },
+  {
+    id: 'intent-conflict',
+    tab: '2. 多选与同源意图冲突',
+    title: '同源重复操作意图明确化（防静默按旧 share=true 外发）',
+    desc: '根治 P0/第一批头号缺陷：当某视频已有未完成发送任务（pending-source share=true 或旧 pendingSend=true）时，再次选同一来源明确提示并按最后一次操作更新/确认，杜绝“点仅下载却在解锁后自动外发”。',
+    substates: [
+      { id: 'conflict-banner', label: '检测到同源待发冲突' },
+      { id: 'confirm-override', label: '改选「仅下载」确认撤回旧待发' },
+    ],
+    callouts: [
+      { title: '视频卡片显式标记“已有待发任务”状态', badge: '第一批', level: 'p0', text: '候选列表对齐已有 pending-source / pendingSend，防止旧发送意图隐身在后台。' },
+      { title: '底部操作栏固定「已选 X / N」计数', badge: 'P2', text: '将已选计数移至 footer 顶部，长列表滚动时始终可见。' },
+      { title: '改选「仅下载」显式覆盖/取消旧发送意图', badge: '第一批', level: 'p0', text: '执行「仅下载」时同步更新 pending-source.share=false 并清除该素材旧 pendingSend=true，兑现“不会发送给对方”承诺。' },
+    ],
+  },
+  {
+    id: 'batch-resume',
+    tab: '3. 批量与恢复队列',
+    title: '统一批量/恢复视图、精确错误分类与准备可撤销',
+    desc: '解决恢复模式缺失批量列表、取消语义突变、准备阶段失败残留不可撤销意图，以及 SW 吞掉真实错误原因的问题。',
+    substates: [
+      { id: 'resume-batch', label: '解锁恢复（批量列表）' },
+      { id: 'error-typed', label: '分类错误与重下提示' },
+    ],
+    callouts: [
+      { title: '恢复模式复用批量视图并保留原始顺序', badge: '第二批', level: 'p1', text: '持久化 batchId 与 orderIndex，恢复时完整显示所有未完成条目与真实阶段，支持单条取消与「取消全部」。' },
+      { title: '准备阶段即时进入可撤销任务页', badge: '第一批', level: 'p0', text: '即使第 2 项准备失败，第 1 项已登记任务也在列表可见且支持单条/整批取消，不留僵尸意图。' },
+      { title: 'SW 错误分类 + 弱 ETag 转重下明确告知', badge: '第三批', level: 'p1', text: '明确区分空间不足（指引去「我的下载」清理）、超限、HTTP 失败、网络波动与“源不支持安全续传，已从头重新下载”。' },
+      { title: '准确文案：“正在本地无损整理”', badge: 'P2', text: '替代“正在本地无损压缩”，与 compactMp4 实际行为一致。' },
+    ],
+  },
+  {
+    id: 'chat-sync',
+    tab: '4. 聊天胶囊与气泡同步',
+    title: '独立回复快照、真实 sendId 占位、上下行图标与双轨同步',
+    desc: '解决下载完成劫持新选中的 replyTarget、重发时占位气泡消失、上传胶囊箭头仍显示 ↓，以及聊天气泡与任务面板双轨失败失同步问题。',
+    substates: [
+      { id: 'uploading', label: '上传中（不劫持新回复）' },
+      { id: 'failed-sync', label: '失败双轨同步' },
+    ],
+    callouts: [
+      { title: '顶部胶囊上传阶段切换 ↑ 图标', badge: 'P2', text: '下载显示 ↓、上传显示 ↑、完成 ✓、失败 !，进度与气泡单源同步不再双次覆写。' },
+      { title: '排队时快照回复目标，互不干扰', badge: '第一批', level: 'p0', text: '视频使用发起发送时的回复引用（或无引用）；下载期间用户在聊天里新选中的回复目标不会被视频劫持或清空。' },
+      { title: '重发视频使用新 sendId 渲染占位气泡', badge: '第二批', level: 'p1', text: '即使旧私库 id 已在历史中可见，新 sendId 占位气泡依然正常展示并承接上传进度。' },
+      { title: '聊天气泡与顶部胶囊共享同一重试/取消事件源', badge: '第二批', level: 'p1', text: '在气泡点「重试」成功或长按移除后，任务面板自动推进/消红，不再吐出英文 Send cancelled。' },
+    ],
+  },
+  {
+    id: 'single-success',
+    tab: '5. 仅下载成功页',
+    title: '单条「仅下载」成功页补齐直接「查看视频」',
+    desc: '对齐 PRODUCT.md:586 契约：单条仅下载完成后提供直接「查看视频」与「我的下载」，同时严守隐私隔离不出现「发送至聊天」。',
+    substates: [
+      { id: 'single-done', label: '单条仅下载成功' },
+    ],
+    callouts: [
+      { title: '补齐主操作「查看视频」', badge: 'P2', text: '修复正常单选 1 条走 batch -> sent() 导致缺少直接「查看视频」入口的契约漂移。' },
+      { title: '严守私有边界：不提供直接发送按钮', badge: '契约保留', text: '遵循既有测试断言，避免误点外发；封面默认预模糊遮蔽，带私有锁标识。' },
+    ],
+  },
+  {
+    id: 'my-downloads',
+    tab: '6. 我的下载与单条删除',
+    title: '私库单条删除、空间占用展示与菜单分层关闭',
+    desc: '解决 2 GiB 私库只进不出触发整站配额预检拒绝、卡片更多按钮压近文件名、菜单无法点外关闭及按 Escape 关掉整个半屏等问题。',
+    substates: [
+      { id: 'menu-open', label: '展开操作菜单' },
+      { id: 'delete-confirm', label: '删除本机副本确认' },
+    ],
+    callouts: [
+      { title: '展示本机已用空间 + 每条体积', badge: '第三批', level: 'p1', text: '直观显示当前密室本机下载条目数与占用体积，空间不足时可直接清理。' },
+      { title: '新增「删除本机副本」及二次确认', badge: '第三批', level: 'p1', text: '明确说明仅删除本设备副本、不影响聊天已发记录；若该条目正在读取或待发，删除时同步取消其待发意图并释放分片。' },
+      { title: '独立底栏更多按钮 + Escape/点外分层关闭', badge: 'P2', text: '更多按钮移至底栏与文件名并行不遮挡；按 Escape 或点击外部先关局部菜单，不直接关整个半屏。' },
+    ],
+  },
+  {
+    id: 'safe-album',
+    tab: '7. 保险箱相册联动',
+    title: '补齐保险箱长按菜单、安全最小化与正确返回路径',
+    desc: '解决从保险箱打开私有视频时 3 处断裂：长按无菜单、发送中点「收起」直接 dispose() 中止发送、播放点「返回」错跳「我的下载」且完成页「返回聊天」不回聊天。',
+    substates: [
+      { id: 'safe-menu', label: '保险箱长按/更多菜单' },
+      { id: 'safe-sending', label: '保险箱发送中（不误中止）' },
+    ],
+    callouts: [
+      { title: '保险箱私有条目支持长按/更多菜单', badge: 'P2', text: '为 renderGallery 中 localVideoTile 补传 menu 回调，提供「发送至聊天 / 删除本机副本 / 取消」。' },
+      { title: '保险箱发送中点「前往聊天查看」或安全后台继续', badge: '第二批', level: 'p1', text: '不再因找不到 .chat-shell 而 dispose() 静默中断上传；支持最小化并在回到聊天时无缝接续顶部胶囊与占位气泡。' },
+      { title: '播放复用全站查看器且返回路径按来源恢复', badge: 'P2', text: '从保险箱打开播放点「返回」回到保险箱；发送完成页区分「留在保险箱 / 前往聊天」。' },
+    ],
+  },
+];
+
+function svgIcon(name) {
+  const icons = {
+    link: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>',
+    x: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+    lock: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
+    back: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>',
+    plus: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+    more: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>',
+    film: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18M17 3v18M3 12h18M3 7.5h4M3 16.5h4M17 7.5h4M17 16.5h4"/></svg>',
+    warn: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex:none;margin-top:1px"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4M12 17h.01"/></svg>',
+  };
+  return icons[name] || '';
+}
+
+function renderStatusBar(galleryBg = false) {
+  return `<div class="ios-status ${galleryBg ? 'gallery-bg' : ''}">
+    <span>10:46</span>
+    <div class="island"></div>
+    <div class="ios-icons"><span>5G</span><span>88%</span></div>
+  </div>`;
+}
+
+function renderChatBase({ capsule = '', messages = '', replyDraft = '' } = {}) {
+  return `
+    ${renderStatusBar(false)}
+    <div class="qr-chat">
+      <div class="qr-chat-header">
+        <div class="qr-header-left">
+          ${capsule || `<div class="qr-avatar">林</div><div class="qr-room-meta"><strong>静室 · 林</strong><span>对方在线</span></div>`}
+        </div>
+        <button class="qr-icon-btn" type="button" aria-label="设置">${svgIcon('more')}</button>
+      </div>
+      <div class="qr-messages">
+        ${messages || `
+          <div class="msg in">把刚才那段演示视频发我看看？<span class="time">10:41</span></div>
+          <div class="msg out">好，我从 X 链接直接下完发你。<span class="time">10:42 ✓✓</span></div>
+        `}
+      </div>
+      <div class="qr-composer">
+        ${replyDraft}
+        <div class="composer-row">
+          <button class="qr-icon-btn" type="button">${svgIcon('plus')}</button>
+          <div class="composer-input">输入加密消息…</div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderDevice(screenId, subId, theme = 'light') {
+  let inner = '';
+
+  if (screenId === 'form-states') {
+    const isLoading = subId === 'loading';
+    const isInvalid = subId === 'invalid';
+    const isMls = subId === 'mls-wait';
+    const inputVal = isLoading
+      ? 'https://x.com/design_daily/status/19820491022'
+      : isInvalid
+        ? 'https://x.com/design_daily'
+        : 'https://x.com/design_daily/status/19820491022';
+    inner = `
+      ${renderChatBase()}
+      <div class="sheet-backdrop">
+        <div class="backdrop-hint">点击遮罩或下拉把手均可收起/关闭</div>
+        <div class="sheet-panel">
+          <button class="sheet-handle" type="button" aria-label="收起链接视频"><span></span></button>
+          <div class="sheet-head">
+            <h2>链接视频</h2>
+            <button class="text-link-btn" type="button">我的下载</button>
+          </div>
+          <div class="sheet-body">
+            <div class="url-field ${isInvalid ? 'is-error' : ''}">
+              ${svgIcon('link')}
+              <input type="url" value="${inputVal}" readonly />
+              <button class="clear-btn" type="button" aria-label="清空链接">${svgIcon('x')}</button>
+            </div>
+            <p class="field-note">使用 FxTwitter 识别帖子，视频从 X 直下本机。</p>
+
+            ${isLoading ? `
+              <div class="inline-banner info">正在识别帖子中的视频…</div>
+              <div class="skel-grid">
+                <div class="skel-card"><div class="skel-thumb"></div><div class="skel-line"></div><div class="skel-line short"></div></div>
+                <div class="skel-card"><div class="skel-thumb"></div><div class="skel-line"></div><div class="skel-line short"></div></div>
+              </div>
+            ` : ''}
+
+            ${isInvalid ? `
+              <div class="inline-banner err">${svgIcon('warn')}<div><strong>请输入有效的 X 帖子链接</strong><br/>示例：https://x.com/用户名/status/帖子编号（格式错误时不显示无意义的“重试”按钮）</div></div>
+            ` : ''}
+
+            ${isMls ? `
+              <div class="inline-banner warn">${svgIcon('warn')}<div><strong>密室加密通道尚未就绪</strong><br/>等待对方完成密钥交换后可发送；当前仍可「仅下载」保存到本机。</div></div>
+              <div class="section-bar"><strong>视频 · 2</strong><button class="text-link-btn" type="button">全选</button></div>
+              <div class="choice-grid">
+                <button class="choice-card selected" type="button">
+                  <div class="choice-cover art1"><span class="dur-chip">01:24</span></div>
+                  <span class="choice-check">1</span>
+                  <div class="choice-info"><strong>X-19820491022-1.mp4</strong><small>01:24 · 42.6 MiB</small></div>
+                </button>
+                <button class="choice-card" type="button">
+                  <div class="choice-cover art2"><span class="dur-chip">00:38</span></div>
+                  <span class="choice-check"></span>
+                  <div class="choice-info"><strong>X-19820491022-2.mp4</strong><small>00:38 · 18.2 MiB</small></div>
+                </button>
+              </div>
+            ` : ''}
+          </div>
+          ${isMls ? `
+            <div class="sheet-footer">
+              <div class="footer-count-row"><span>已选 1 / 2</span><span>仅下载可用</span></div>
+              <button class="btn-secondary" type="button">仅下载</button>
+              <button class="btn-primary" type="button" disabled>下载并发送</button>
+              <p class="footer-note">仅下载保存在本机，不会发送给对方。</p>
+            </div>
+          ` : `
+            <div class="sheet-footer">
+              <p class="footer-note">${isLoading ? '正在获取视频列表与文件大小…' : '修改为有效 X 帖子链接后将自动识别。'}</p>
+            </div>
+          `}
+        </div>
+      </div>
+    `;
+  } else if (screenId === 'intent-conflict') {
+    const isConfirm = subId === 'confirm-override';
+    inner = `
+      ${renderChatBase()}
+      <div class="sheet-backdrop">
+        <div class="sheet-panel">
+          <button class="sheet-handle" type="button"><span></span></button>
+          <div class="sheet-head">
+            <h2>链接视频</h2>
+            <button class="text-link-btn" type="button">我的下载</button>
+          </div>
+          <div class="sheet-body">
+            <div class="url-field">
+              ${svgIcon('link')}
+              <input type="url" value="https://x.com/studio_lab/status/19888231009" readonly />
+              <button class="clear-btn" type="button">${svgIcon('x')}</button>
+            </div>
+            <div class="inline-banner warn" style="margin:6px 0 6px;padding:7px 10px">
+              ${svgIcon('warn')}
+              <div><strong>检测到 1 个同源未完成待发任务</strong><br/>视频 1 此前选择了「下载并发送」；改选「仅下载」将撤回其待发意图。</div>
+            </div>
+            <div class="section-bar"><strong>视频 · 2</strong><button class="text-link-btn" type="button">取消全选</button></div>
+            <div class="choice-grid">
+              <button class="choice-card selected" type="button">
+                <div class="choice-cover art1">
+                  <span class="dur-chip">02:15</span>
+                  <span class="choice-status-pill">原待发中</span>
+                </div>
+                <span class="choice-check">1</span>
+                <div class="choice-info"><strong>X-19888231009-1.mp4</strong><small>02:15 · 118.4 MiB</small></div>
+              </button>
+              <button class="choice-card selected" type="button">
+                <div class="choice-cover art3"><span class="dur-chip">00:52</span></div>
+                <span class="choice-check">2</span>
+                <div class="choice-info"><strong>X-19888231009-2.mp4</strong><small>00:52 · 31.0 MiB</small></div>
+              </button>
+            </div>
+            ${isConfirm ? `
+              <div class="inline-banner err" style="margin-top:12px">
+                ${svgIcon('warn')}
+                <div><strong>确认改为「仅下载」？</strong><br/>将撤回视频 1 尚未发送的聊天待发计划，仅保存在本机「我的下载」。</div>
+              </div>
+            ` : ''}
+          </div>
+          <div class="sheet-footer">
+            <div class="footer-count-row"><span>已选 2 / 2 · 共 149.4 MiB</span><span>固定底栏可见</span></div>
+            ${isConfirm ? `
+              <button class="btn-secondary" type="button">保留原待发</button>
+              <button class="btn-primary" type="button">仅下载并撤回待发</button>
+            ` : `
+              <button class="btn-secondary" type="button">仅下载</button>
+              <button class="btn-primary" type="button">下载并发送</button>
+            `}
+            <p class="footer-note">仅下载保存在本机，不会发送给对方。</p>
+          </div>
+        </div>
+      </div>
+    `;
+  } else if (screenId === 'batch-resume') {
+    const isErr = subId === 'error-typed';
+    inner = `
+      ${renderChatBase()}
+      <div class="sheet-backdrop">
+        <div class="sheet-panel">
+          <button class="sheet-handle" type="button"><span></span></button>
+          <div class="sheet-head">
+            <h2>${isErr ? '传输任务 · 异常' : '恢复传输 · 3 项'}</h2>
+            <button class="text-link-btn" type="button">我的下载</button>
+          </div>
+          <div class="sheet-body">
+            ${isErr ? `
+              <div class="inline-banner err">${svgIcon('warn')}<div><strong>浏览器可用存储不足</strong><br/>无法继续写入视频 2（需约 320 MiB）。可先前往「我的下载」删除旧副本后重试。</div></div>
+              <div class="inline-banner info">视频 3 的源站不支持安全断点续传，已切换新密钥从 0% 重新下载。</div>
+            ` : `
+              <div class="inline-banner info">已按原批次顺序恢复任务，可单条取消或收起到顶部继续。</div>
+            `}
+            <div class="batch-header">
+              <strong>当前批次 · 按原序执行</strong>
+              <span style="font-size:12px;color:var(--ink-muted)">第 1 / 3 项完成</span>
+            </div>
+            <div class="batch-row">
+              <div class="batch-thumb">01:12</div>
+              <div class="batch-meta">
+                <strong>X-19888231009-1.mp4</strong>
+                <small class="ok">已交给聊天发送 · 100%</small>
+                <div class="prog-bar"><i style="width:100%"></i></div>
+              </div>
+              <span style="font-size:12px;color:var(--accent);font-weight:700">✓</span>
+            </div>
+            <div class="batch-row">
+              <div class="batch-thumb b2">03:40</div>
+              <div class="batch-meta">
+                <strong>X-19888231009-2.mp4</strong>
+                <small class="${isErr ? 'err' : ''}">${isErr ? '存储空间不足 · 点击去清理或重试' : '正在本地无损整理 → 加密上传 64%'}</small>
+                <div class="prog-bar ${isErr ? 'err' : ''}"><i style="width:${isErr ? '42%' : '64%'}"></i></div>
+              </div>
+              <button class="row-cancel-btn" type="button">取消</button>
+            </div>
+            <div class="batch-row">
+              <div class="batch-thumb b3">00:48</div>
+              <div class="batch-meta">
+                <strong>X-19888231009-3.mp4</strong>
+                <small>${isErr ? '源不支持续传 · 等待重新下载' : '排队中 · 仅下载'}</small>
+                <div class="prog-bar"><i style="width:0%"></i></div>
+              </div>
+              <button class="row-cancel-btn" type="button">取消</button>
+            </div>
+          </div>
+          <div class="sheet-footer">
+            ${isErr ? `
+              <button class="btn-secondary" type="button">取消全部</button>
+              <button class="btn-secondary" type="button">去清理空间</button>
+              <button class="btn-primary" type="button">重试失败项</button>
+            ` : `
+              <button class="btn-secondary" type="button">取消全部 (2)</button>
+              <button class="btn-primary" type="button">收起</button>
+            `}
+          </div>
+        </div>
+      </div>
+    `;
+  } else if (screenId === 'chat-sync') {
+    const isFail = subId === 'failed-sync';
+    const capsule = isFail
+      ? `<button class="notice-capsule error" type="button">
+          <span class="task-ring"><svg viewBox="0 0 24 24"><circle class="track" cx="12" cy="12" r="9"/><circle class="prog" cx="12" cy="12" r="9" stroke-dasharray="56.55" stroke-dashoffset="0"/></svg><i>!</i></span>
+          <span class="lbl">上传中断 · 点击查看或气泡重试</span><span>›</span>
+        </button>`
+      : `<button class="notice-capsule" type="button">
+          <span class="task-ring"><svg viewBox="0 0 24 24"><circle class="track" cx="12" cy="12" r="9"/><circle class="prog" cx="12" cy="12" r="9" stroke-dasharray="56.55" stroke-dashoffset="18"/></svg><i>↑</i></span>
+          <span class="lbl">加密上传中 · 68% (1/2)</span><span>›</span>
+        </button>`;
+    const messages = `
+      <div class="msg in">把昨天那条旧视频再发一遍吧，我换手机了。<span class="time">10:40</span></div>
+      <div class="video-bubble">
+        <div class="video-bubble-stage cover-art">
+          <span class="dur-chip">01:24</span>
+          <span class="send-id-tag">旧历史 id:A</span>
+        </div>
+      </div>
+      <div class="msg in">另外顺便回复下我这条：今晚 8 点见？<span class="time">10:44</span></div>
+      <div class="video-bubble">
+        <div class="video-bubble-stage blurred">
+          <span class="dur-chip">01:24</span>
+          <span class="send-id-tag">新 sendId:B</span>
+          ${isFail
+            ? `<div class="bubble-capsule err"><span>上传失败</span><button class="bubble-capsule-btn" type="button">重试</button></div>`
+            : `<div class="bubble-capsule"><span>↑ 加密上传 68%</span></div>`
+          }
+        </div>
+      </div>
+    `;
+    const replyDraft = `
+      <div class="reply-draft-bar">
+        <div><strong>回复 林（保持不被下载完成的视频劫持）</strong><span>另外顺便回复下我这条：今晚 8 点见？</span></div>
+        <button class="clear-btn" type="button">${svgIcon('x')}</button>
+      </div>
+    `;
+    inner = renderChatBase({ capsule, messages, replyDraft });
+  } else if (screenId === 'single-success') {
+    inner = `
+      ${renderChatBase()}
+      <div class="sheet-backdrop">
+        <div class="sheet-panel">
+          <button class="sheet-handle" type="button"><span></span></button>
+          <div class="sheet-head">
+            <h2>我的下载</h2>
+            <button class="text-link-btn" type="button">链接视频</button>
+          </div>
+          <div class="sheet-body">
+            <div class="success-hero">
+              <div class="success-preview concealed">
+                <div class="bg"></div>
+                <span class="dur-chip">01:24</span>
+                <span class="lock-badge">${svgIcon('lock')}</span>
+                <div class="play-hint"><span>轻点揭开封面 · 仅本机可见</span></div>
+              </div>
+              <strong style="font-size:15px">X-19820491022-1.mp4</strong>
+              <p style="margin:0;font-size:12.5px;color:var(--ink-muted)">42.6 MiB · 仅自己可见 · 本设备（未发送至聊天）</p>
+              <div class="inline-banner info">已保存到本机加密私库，可直接查看或稍后在「我的下载」中选择发送。</div>
+            </div>
+          </div>
+          <div class="sheet-footer">
+            <button class="btn-secondary" type="button">我的下载</button>
+            <button class="btn-primary" type="button">查看视频</button>
+            <p class="footer-note">仅下载成功页严格不提供直接发送按钮，防止误触外发。</p>
+          </div>
+        </div>
+      </div>
+    `;
+  } else if (screenId === 'my-downloads') {
+    const isDelete = subId === 'delete-confirm';
+    inner = `
+      ${renderChatBase()}
+      <div class="sheet-backdrop">
+        <div class="sheet-panel">
+          <button class="sheet-handle" type="button"><span></span></button>
+          <div class="sheet-head">
+            <h2>我的下载</h2>
+            <button class="text-link-btn" type="button">链接视频</button>
+          </div>
+          <div class="sheet-body">
+            <div class="dl-summary">
+              <span>本密室本机私库 · 2 个视频</span>
+              <strong>共 468.2 MiB</strong>
+            </div>
+            ${isDelete ? `
+              <div class="inline-banner err" style="margin-bottom:12px">
+                ${svgIcon('warn')}
+                <div><strong>删除本机副本？</strong><br/>将永久删除此设备上的 X-19820491022-1.mp4（342.8 MiB）并释放空间；不影响已发至聊天的消息记录。</div>
+              </div>
+            ` : ''}
+            <div class="dl-grid">
+              <div class="dl-card">
+                <div class="dl-tile concealed">
+                  <div class="dl-tile-bg"></div>
+                  <span class="dur-chip">04:12</span>
+                  <span class="lock-badge">${svgIcon('lock')}</span>
+                </div>
+                <div class="dl-foot">
+                  <div class="dl-foot-text"><strong>X-19820491022-1.mp4</strong><small>342.8 MiB · 私有</small></div>
+                  <button class="dl-more-btn" type="button" aria-label="更多操作">···</button>
+                </div>
+                ${!isDelete ? `
+                  <div class="float-menu" role="menu">
+                    <button type="button">发送至聊天</button>
+                    <button type="button" class="danger">删除本机副本</button>
+                    <button type="button">取消</button>
+                  </div>
+                ` : ''}
+              </div>
+              <div class="dl-card">
+                <div class="dl-tile concealed">
+                  <div class="dl-tile-bg alt"></div>
+                  <span class="dur-chip">01:36</span>
+                </div>
+                <div class="dl-foot">
+                  <div class="dl-foot-text"><strong>X-19774011284-1.mp4</strong><small>125.4 MiB · 已发</small></div>
+                  <button class="dl-more-btn" type="button" aria-label="更多操作">···</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="sheet-footer">
+            ${isDelete ? `
+              <button class="btn-secondary" type="button">保留</button>
+              <button class="btn-danger" type="button">确认删除并释放 342.8 MiB</button>
+            ` : `
+              <p class="footer-note">长按封面或点底栏「···」可发送或删除；按 Escape / 点外部先关闭此菜单。</p>
+            `}
+          </div>
+        </div>
+      </div>
+    `;
+  } else if (screenId === 'safe-album') {
+    const isSending = subId === 'safe-sending';
+    inner = `
+      ${renderStatusBar(true)}
+      <div class="gallery-shell">
+        <div class="gallery-header">
+          <button class="qr-icon-btn" type="button">${svgIcon('back')}</button>
+          <div class="gallery-tabs">
+            <span class="gallery-tab active">相册 14</span>
+            <span class="gallery-tab">文件 3</span>
+          </div>
+          <button class="qr-icon-btn" type="button">${svgIcon('plus')}</button>
+        </div>
+        <div class="gallery-grid">
+          <div class="safe-tile" style="border:2px solid var(--accent)">
+            <div class="dl-tile-bg" style="filter:blur(14px);transform:scale(1.15)"></div>
+            <span class="dur-chip">04:12</span>
+            <span class="lock-badge">${svgIcon('lock')}</span>
+          </div>
+          <div class="safe-tile"><div class="dl-tile-bg alt" style="filter:blur(14px)"></div><span class="dur-chip">00:55</span></div>
+          <div class="safe-tile"><div class="dl-tile-bg" style="background:linear-gradient(135deg,#667,#334);filter:blur(12px)"></div></div>
+          <div class="safe-tile"><div class="dl-tile-bg" style="background:linear-gradient(135deg,#5a7,#354);filter:blur(12px)"></div></div>
+          <div class="safe-tile"><div class="dl-tile-bg" style="background:linear-gradient(135deg,#765,#432);filter:blur(12px)"></div></div>
+          <div class="safe-tile"><div class="dl-tile-bg" style="background:linear-gradient(135deg,#568,#235);filter:blur(12px)"></div></div>
+        </div>
+
+        <div class="sheet-backdrop">
+          <div class="sheet-panel" style="height:${isSending ? '355px' : '300px'}">
+            <button class="sheet-handle" type="button"><span></span></button>
+            <div class="sheet-head">
+              <h2>${isSending ? '正在发送至聊天' : '私有视频操作'}</h2>
+              <span style="font-size:12px;color:var(--ink-muted)">来源：保险箱</span>
+            </div>
+            <div class="sheet-body">
+              ${isSending ? `
+                <div class="batch-row" style="border-bottom:0;padding-top:4px">
+                  <div class="batch-thumb">04:12</div>
+                  <div class="batch-meta">
+                    <strong>X-19820491022-1.mp4</strong>
+                    <small>正在加密上传 · 46%（后台持续传输）</small>
+                    <div class="prog-bar"><i style="width:46%"></i></div>
+                  </div>
+                </div>
+                <div class="inline-banner info">在保险箱内最小化不会中断发送；返回聊天后顶部胶囊与消息气泡自动接续进度。</div>
+              ` : `
+                <p style="margin:0 0 6px;font-size:14px;font-weight:600">X-19820491022-1.mp4</p>
+                <p style="margin:0 0 10px;font-size:12.5px;color:var(--ink-muted)">342.8 MiB · 仅自己可见 · 本设备（长按保险箱封面直接呼出）</p>
+              `}
+            </div>
+            <div class="sheet-footer">
+              ${isSending ? `
+                <button class="btn-secondary" type="button">取消发送</button>
+                <button class="btn-secondary" type="button">后台继续</button>
+                <button class="btn-primary" type="button">前往聊天</button>
+              ` : `
+                <button class="btn-danger" type="button" style="flex:0.8">删除本机副本</button>
+                <button class="btn-primary" type="button">发送至聊天</button>
+              `}
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  return `<div class="qr-device" data-theme="${theme}">${inner}</div>`;
+}
+
+// Check export mode for crisp multi-screen PNG rendering
+const params = new URLSearchParams(location.search);
+const exportBoard = params.get('board');
+
+if (exportBoard) {
+  document.body.classList.add('export-board');
+  const boards = {
+    '1': [
+      { screen: 'form-states', sub: 'loading', theme: 'light', title: '① 识别中骨架态 + 跟手拖拽把手', desc: '替代原版识别期大片空白，支持遮罩/下拉关闭' },
+      { screen: 'form-states', sub: 'mls-wait', theme: 'light', title: '② 旧式 MLS 未就绪守卫', desc: '禁用「下载并发送」并明确提示，保留合法「仅下载」' },
+      { screen: 'intent-conflict', sub: 'confirm-override', theme: 'light', title: '③ 同源意图冲突与显式撤回', desc: '改选「仅下载」时显式撤回旧待发，杜绝解锁误外发' },
+    ],
+    '2': [
+      { screen: 'batch-resume', sub: 'resume-batch', theme: 'light', title: '④ 恢复模式统一批量视图', desc: '保留原批次顺序，支持单条取消与「取消全部」' },
+      { screen: 'batch-resume', sub: 'error-typed', theme: 'light', title: '⑤ SW 分类错误 + 重下提示', desc: '区分空间不足与不支持安全续传，不再笼统报失败' },
+      { screen: 'chat-sync', sub: 'uploading', theme: 'light', title: '⑥ 聊天胶囊 ↑ 图标 + 独立回复快照', desc: '新 sendId 占位可见，且不劫持用户新选中的回复目标' },
+    ],
+    '3': [
+      { screen: 'single-success', sub: 'single-done', theme: 'light', title: '⑦ 单条「仅下载」补齐「查看视频」', desc: '对齐 PRODUCT.md:586，严守不提供误触发送按钮' },
+      { screen: 'my-downloads', sub: 'menu-open', theme: 'light', title: '⑧ 「我的下载」单条删除与空间统计', desc: '底栏独立「···」不遮挡，Escape/点外优先关局部菜单' },
+      { screen: 'safe-album', sub: 'safe-sending', theme: 'dark', title: '⑨ 保险箱安全后台发送（深色主题）', desc: '不再误 dispose 中止上传，提供后台继续/前往聊天' },
+    ],
+  };
+  const cols = boards[exportBoard] || boards['1'];
+  document.getElementById('root').innerHTML = `<div class="export-grid">
+    ${cols.map(c => `<div class="export-col">
+      ${renderDevice(c.screen, c.sub, c.theme)}
+      <div class="export-caption"><strong>${c.title}</strong><span>${c.desc}</span></div>
+    </div>`).join('')}
+  </div>`;
+} else {
+  let activeScreen = SCREENS[0].id;
+  let activeSub = SCREENS[0].substates[0].id;
+  let theme = 'light';
+
+  function renderApp() {
+    document.documentElement.setAttribute('data-qr-theme', theme);
+    const sc = SCREENS.find(s => s.id === activeScreen) || SCREENS[0];
+    if (!sc.substates.some(x => x.id === activeSub)) activeSub = sc.substates[0].id;
+
+    document.getElementById('root').innerHTML = `
+      <div class="workbench">
+        <header class="wb-header">
+          <div class="wb-title">
+            <h1>Quiet Room · 链接视频重构高保真原型（基于 origin/main 3d540b3b）</h1>
+            <p>复用项目 design-tokens.css 明暗色彩与 link-video.css 570px 半屏规范 · 覆盖全部 12 处 UI 交互改造点</p>
+          </div>
+          <div class="wb-controls">
+            <button class="wb-pill ${theme === 'light' ? 'active' : ''}" data-theme-set="light">浅色主题</button>
+            <button class="wb-pill ${theme === 'dark' ? 'active' : ''}" data-theme-set="dark">深色主题</button>
+          </div>
+        </header>
+
+        <nav class="wb-tabs">
+          ${SCREENS.map(s => `<button class="wb-tab ${s.id === activeScreen ? 'active' : ''}" data-screen="${s.id}">${s.tab}</button>`).join('')}
+        </nav>
+
+        <main class="wb-stage">
+          ${renderDevice(activeScreen, activeSub, theme)}
+          <section class="wb-notes">
+            <h2>${sc.title}</h2>
+            <p class="sub">${sc.desc}</p>
+            ${sc.substates.length > 1 ? `
+              <div class="wb-substates">
+                ${sc.substates.map(st => `<button class="wb-subbtn ${st.id === activeSub ? 'active' : ''}" data-sub="${st.id}">${st.label}</button>`).join('')}
+              </div>
+            ` : ''}
+            <div class="callout-list">
+              ${sc.callouts.map((c, idx) => `
+                <div class="callout-item">
+                  <div class="callout-num">${idx + 1}</div>
+                  <div>
+                    <strong>${c.title}<span class="tag-badge ${c.level || ''}">${c.badge}</span></strong>
+                    <div class="diff">${c.text}</div>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </section>
+        </main>
+      </div>
+    `;
+
+    document.querySelectorAll('[data-theme-set]').forEach(btn => {
+      btn.onclick = () => { theme = btn.dataset.themeSet; renderApp(); };
+    });
+    document.querySelectorAll('[data-screen]').forEach(btn => {
+      btn.onclick = () => { activeScreen = btn.dataset.screen; activeSub = ''; renderApp(); };
+    });
+    document.querySelectorAll('[data-sub]').forEach(btn => {
+      btn.onclick = () => { activeSub = btn.dataset.sub; renderApp(); };
+    });
+  }
+  renderApp();
+}
+</script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 import { latestPaint } from './latest-paint';
 
-export type LinkVideoPhase = 'download' | 'prepare' | 'upload' | 'done' | 'failed';
+export type LinkVideoPhase = 'download' | 'prepare' | 'upload' | 'waiting' | 'done' | 'failed';
 export type LinkVideoProgress = { text: string; phase: LinkVideoPhase; ratio?: number };
 
 export function mountLinkVideoCapsule(button: HTMLButtonElement) {
@@ -21,7 +21,7 @@ export function mountLinkVideoCapsule(button: HTMLButtonElement) {
     ring.setAttribute('aria-label', state.text);
     if (determinate) ring.setAttribute('aria-valuenow', String(Math.round(ratio * 100)));
     else ring.removeAttribute('aria-valuenow');
-    ring.querySelector('i')!.textContent = state.phase === 'done' ? '✓' : state.phase === 'failed' ? '!' : '↓';
+    ring.querySelector('i')!.textContent = state.phase === 'done' ? '✓' : state.phase === 'failed' ? '!' : state.phase === 'upload' ? '↑' : state.phase === 'waiting' ? 'Ⅱ' : '↓';
   });
   return { update(state: LinkVideoProgress) { view.update(state, state.phase === 'failed' || state.phase === 'done'); }, dispose: () => view.dispose() };
 }

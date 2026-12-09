@@ -3,6 +3,7 @@ import { isArchiveCheckpointRef, type ArchiveCheckpoint } from './archive-checkp
 import { archiveObjectHash, type ArchiveObject } from './room-archive-crypto';
 import type { RoomArchiveState } from './room-archive';
 import { uiLiteral, uiTemplate } from './language';
+import { cancelCipherTransfer } from './cipher-transfer';
 import { recoverDatabaseRead } from './database-recovery';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { compareOutboxItems } from './outbox-order';
@@ -3349,6 +3350,10 @@ export async function loadCancelledSend(session: VaultSession, clientMsgId: stri
  * Never rewind the MLS ratchet: a generated but unsubmitted generation is skipped. */
 export async function cancelOutboxItem(session:VaultSession,clientMsgId:string,mutation?:VaultMutation):Promise<void>{
   if(!ownsVaultMutation(session,mutation))return withVaultMutation(session,lease=>cancelOutboxItem(session,clientMsgId,lease));
+  return cancelOutboxItemLocked(session, clientMsgId);
+}
+
+async function cancelOutboxItemLocked(session: VaultSession, clientMsgId: string, videoWrites: StoredLocalRecord[] = [], deleteVideoIds: string[] = []): Promise<void> {
   const queued = await transaction<StoredLocalRecord | undefined>('outbox', 'readonly', store =>
     store.get(`${localDataScope(session.vault)}:${clientMsgId}`));
   const item = queued ? await decryptLocalRecord<OutboxItem>(session, 'outbox', queued) : undefined;
@@ -3363,7 +3368,9 @@ export async function cancelOutboxItem(session:VaultSession,clientMsgId:string,m
   const nextStored={...session.stored,payload:await encryptPayload(session.vault,session.key)};
   const database=await openDatabase();
   await new Promise<void>((resolve,reject)=>{
-    const tx=database.transaction(['vault','outbox','preferences'],'readwrite');
+    const tx=database.transaction(['vault','outbox','preferences',...(videoWrites.length || deleteVideoIds.length ? ['linkVideos'] : [])],'readwrite');
+    for (const row of videoWrites) tx.objectStore('linkVideos').put(row);
+    for (const id of deleteVideoIds) tx.objectStore('linkVideos').delete(localDataScope(session.vault) + ':' + id);
     // Validate the exact vault under the same lifecycle/CAS owner as a send.
     putCurrentVault(tx,nextStored,session.stored);
     tx.objectStore('outbox').delete(`${localDataScope(session.vault)}:${clientMsgId}`);
@@ -3388,7 +3395,13 @@ export function deletePendingReceipt(session: VaultSession, clientMsgId: string)
 }
 
 export function saveUploadPlan(session: VaultSession, plan: ImageUploadPlan): Promise<void> {
-  return putLocalRecord(session, 'uploads', plan.blobId, plan);
+  return withVaultMutation(session, async mutation => {
+    const sendId = (plan.v === 2 && plan.transferIntent?.clientMsgId) || plan.clientMsgId;
+    if (sendId && (await loadUiPreferences(session)).hiddenChatMessageIds?.includes(sendId)) {
+      throw new DOMException('Send cancelled', 'AbortError');
+    }
+    await putLocalRecord(session, 'uploads', plan.blobId, plan, mutation);
+  });
 }
 
 export function loadUploadPlans(session: VaultSession): Promise<ImageUploadPlan[]> {
@@ -3736,11 +3749,12 @@ export async function loadPrivateMediaChunk(session:VaultSession,blobId:string,i
 }
 
 // This room/device-scoped store is deliberately outside history, galleries exchanged with peers, and recovery exports.
-export interface SavedLinkVideo {id:string; key:string; name:string; size:number; created:number; duration:number; poster?:string; shared?:boolean; sendId?:string; sendIds?:string[]; confirmedSendId?:string; pendingSend?:boolean}
+export interface LinkVideoBatch {batchId: string; batchCreatedAt: number; orderIndex: number}
+export interface SavedLinkVideo extends Partial<LinkVideoBatch> {id:string; key:string; name:string; size:number; created:number; duration:number; poster?:string; shared?:boolean; sendId?:string; sendIds?:string[]; confirmedSendId?:string; pendingSend?:boolean}
 export function isLinkVideoSendConfirmed(item:SavedLinkVideo,sendId=item.sendId??item.id):boolean {
   return sendId===(item.confirmedSendId??(item.shared?item.sendId??item.id:undefined));
 }
-export interface PendingLinkDownload {kind:'link-source-v1';id:string;taskId:string;clip:import('./link-video').LinkClip;share:boolean;key:string;ivPrefix:string;created:number}
+export interface PendingLinkDownload extends Partial<LinkVideoBatch> {kind:'link-source-v1';id:string;taskId:string;sendId?:string;clip:import('./link-video').LinkClip;share:boolean;key:string;ivPrefix:string;created:number}
 const linkChunk = 2 ** 20;
 const linkAAD = (id: string, index: number) => encoder.encode(`chamber-link-video-body-v1:${id}:${index}`);
 type LinkVideoPart = { id: string; roomId: string; iv: Uint8Array<ArrayBuffer>; ciphertext: ArrayBuffer };
@@ -3760,11 +3774,45 @@ export async function listPendingLinkSends(session:VaultSession,signal:AbortSign
   return items.filter(item=>!preferences.hiddenChatMessageIds?.includes(item.sendId??item.id));
 }
 
-export async function setLinkVideoPendingSend(session:VaultSession,id:string,pendingSend:boolean):Promise<void> {
+/** Conflict prompt only. Accepted outbox work must never be restarted by source recovery. */
+export async function listLinkVideoSendKeys(session: VaultSession, signal: AbortSignal): Promise<Set<string>> {
+  const records = await loadLocalRecords<(SavedLinkVideo & {kind?: never}) | PendingLinkDownload>(session, 'linkVideos', signal);
+  const saved: SavedLinkVideo[] = [], sources: PendingLinkDownload[] = [];
+  for (const item of records) {
+    if (item.kind === 'link-source-v1') {
+      if (item.share) sources.push(item);
+    } else if (!isLinkVideoSendConfirmed(item)) saved.push(item);
+  }
+  const keys = new Set<string>();
+  if (!sources.length && !saved.length) return keys;
+  const hidden = new Set((await loadUiPreferences(session)).hiddenChatMessageIds);
+  for (const plan of sources) if (!hidden.has(plan.sendId ?? plan.id)) keys.add(plan.clip.key);
+  const unconfirmed = saved.filter(item => !hidden.has(item.sendId ?? item.id));
+  if (unconfirmed.length) {
+    const scope = localDataScope(session.vault);
+    const [outbox, uploads] = await Promise.all([
+      transaction<IDBValidKey[]>('outbox', 'readonly', store => store.index('roomId').getAllKeys(scope)),
+      loadUploadPlans(session),
+    ]);
+    const ids = new Set(outbox.map(key => String(key).slice(scope.length + 1)));
+    for (const plan of uploads) {
+      if (plan.clientMsgId) ids.add(plan.clientMsgId);
+      if (plan.v === 2 && plan.transferIntent) ids.add(plan.transferIntent.clientMsgId);
+    }
+    for (const item of unconfirmed) if (item.pendingSend || ids.has(item.sendId ?? item.id)) keys.add(item.key);
+  }
+  signal.throwIfAborted();
+  return keys;
+}
+
+export async function setLinkVideoPendingSend(session:VaultSession,id:string,pendingSend:boolean,expectedSendId?:string):Promise<void> {
   await withVaultMutation(session,async mutation=>{
     const row=await transaction<StoredLocalRecord|undefined>('linkVideos','readonly',store=>store.get(localDataScope(session.vault)+':'+id));
     if(!row)throw Error('Private video unavailable');
     const item=await decryptLocalRecord<SavedLinkVideo>(session,'linkVideos',row);
+    if(expectedSendId && (expectedSendId !== (item.sendId ?? id) || (pendingSend && !item.pendingSend))) {
+      throw new DOMException('Send superseded', 'AbortError');
+    }
     if(pendingSend&&(await loadUiPreferences(session)).hiddenChatMessageIds?.includes(item.sendId??id))throw new DOMException('Send cancelled','AbortError');
     await putLocalRecord(session,'linkVideos',id,{...item,pendingSend:pendingSend&&!isLinkVideoSendConfirmed(item)},mutation);
   });
@@ -3774,17 +3822,143 @@ export async function listPendingLinkDownloads(session:VaultSession,signal:Abort
   const rows=await loadLocalRecords<PendingLinkDownload>(session,'linkVideos',signal);
   return rows.filter(row=>row.kind==='link-source-v1');
 }
-export function savePendingLinkDownload(session:VaultSession,plan:PendingLinkDownload):Promise<void> {
-  return withVaultMutation(session,async mutation=>{
-    if((await loadUiPreferences(session)).hiddenChatMessageIds?.includes(plan.id))throw new DOMException('Download cancelled','AbortError');
-    await putLocalRecord(session,'linkVideos','pending-source:'+plan.id,plan,mutation);
-  });
-}
-export function deletePendingLinkDownload(session:VaultSession,id:string):Promise<void> {
-  return deleteLocalRecord(session,'linkVideos','pending-source:'+id);
+async function readLinkRecord<T>(session: VaultSession, id: string): Promise<T | undefined> {
+  const row = await transaction<StoredLocalRecord | undefined>('linkVideos', 'readonly', store =>
+    store.get(localDataScope(session.vault) + ':' + id));
+  return row && decryptLocalRecord<T>(session, 'linkVideos', row);
 }
 
-export async function storeLinkVideo(session: VaultSession, meta: SavedLinkVideo, file: Blob, signal: AbortSignal): Promise<SavedLinkVideo> {
+export async function savePendingLinkDownload(session: VaultSession, plan: PendingLinkDownload, mutation?: VaultMutation): Promise<void> {
+  if (!ownsVaultMutation(session, mutation)) return withVaultMutation(session, lease => savePendingLinkDownload(session, plan, lease));
+  if ((await loadUiPreferences(session)).hiddenChatMessageIds?.includes(plan.sendId ?? plan.id)) throw new DOMException('Download cancelled', 'AbortError');
+  await putLocalRecord(session, 'linkVideos', 'pending-source:' + plan.id, plan, mutation);
+}
+
+async function commitLinkRecords(session: VaultSession, rows: StoredLocalRecord[], deleteIds: string[] = []): Promise<void> {
+  if (!rows.length) return;
+  await transaction('linkVideos', 'readwrite', store => {
+    for (const row of rows.slice(1)) store.put(row);
+    for (const id of deleteIds) store.delete(localDataScope(session.vault) + ':' + id);
+    return store.put(rows[0]!);
+  }, session.stored);
+}
+
+/** Persist a local-only source selection and reconcile an album item published since the sheet read it. */
+export async function selectLocalLinkDownload(session: VaultSession, plan: PendingLinkDownload, signal: AbortSignal,
+  mutation: VaultMutation, duplicateIds: string[] = []): Promise<string | undefined> {
+  if (!ownsVaultMutation(session, mutation) || plan.share) throw staleVaultError();
+  const saved = (await listLinkVideos(session, signal)).find(item => item.key === plan.clip.key);
+  if (saved) return revokeLinkSendLocked(session, saved, mutation, plan, duplicateIds);
+  if ((await loadUiPreferences(session)).hiddenChatMessageIds?.includes(plan.sendId ?? plan.id)) throw new DOMException('Download cancelled', 'AbortError');
+  await commitLinkRecords(session, [await encryptLocalRecord(session,'linkVideos','pending-source:'+plan.id,plan)], duplicateIds);
+}
+
+/** Only a fresh explicit selection may replace the send ID of an already-fenced source owner. */
+export async function selectSharedLinkDownload(session: VaultSession, plan: PendingLinkDownload,
+  mutation: VaultMutation, duplicateIds: string[] = []): Promise<PendingLinkDownload> {
+  if (!ownsVaultMutation(session, mutation) || !plan.share) throw staleVaultError();
+  const hidden = (await loadUiPreferences(session)).hiddenChatMessageIds ?? [];
+  if (hidden.includes(plan.sendId ?? plan.id)) {
+    const previous = await readLinkRecord<PendingLinkDownload>(session, 'pending-source:' + plan.id);
+    if (!previous) throw new DOMException('Download cancelled', 'AbortError');
+    plan = {...plan, sendId:crypto.randomUUID()};
+  }
+  await commitLinkRecords(session, [await encryptLocalRecord(session,'linkVideos','pending-source:'+plan.id,plan)], duplicateIds);
+  return plan;
+}
+
+function uploadBelongsToSend(plan: ImageUploadPlan, sendId: string): boolean {
+  return plan.clientMsgId === sendId || (plan.v === 2 && plan.transferIntent?.clientMsgId === sendId);
+}
+
+/** A local-only selection supersedes an unfinished send. A confirmed message keeps its history. */
+export function revokeLinkVideoPendingSend(session: VaultSession, id: string, expectedSendId?: string): Promise<string | undefined> {
+  return withVaultMutation(session, async mutation => {
+    let saved = await readLinkRecord<SavedLinkVideo>(session, id);
+    if (!saved && expectedSendId) {
+      const signal = new AbortController().signal;
+      const plan = await readLinkRecord<PendingLinkDownload>(session, 'pending-source:' + id)
+        ?? (await listPendingLinkDownloads(session, signal)).find(plan => plan.sendId === expectedSendId);
+      if (plan && (plan.sendId ?? plan.id) !== expectedSendId) return;
+      saved = (await listLinkVideos(session, signal)).find(item => item.sendId === expectedSendId || item.sendIds?.includes(expectedSendId));
+      if (!saved) {
+        // A deleted confirmed album item can still have a stale placeholder in another tab.
+        if (!plan?.share && !await hasOutboxItem(session, expectedSendId, mutation)
+          && !(await loadUploadPlans(session)).some(plan => uploadBelongsToSend(plan, expectedSendId))) return;
+        const writes = plan?.share
+          ? [await encryptLocalRecord(session, 'linkVideos', 'pending-source:' + plan.id, {...plan,share:false})] : [];
+        await cancelOutboxItemLocked(session, expectedSendId, writes);
+        return expectedSendId;
+      }
+    }
+    if (!saved || (expectedSendId && (expectedSendId !== (saved.sendId ?? saved.id) || isLinkVideoSendConfirmed(saved)))) return;
+    return revokeLinkSendLocked(session, saved, mutation);
+  });
+}
+
+async function revokeLinkSendLocked(session: VaultSession, saved: SavedLinkVideo, mutation: VaultMutation,
+  selectedPlan?: PendingLinkDownload, duplicateIds: string[] = []): Promise<string | undefined> {
+  const writes: StoredLocalRecord[] = [];
+  for (const plan of await listPendingLinkDownloads(session, new AbortController().signal)) {
+    if (plan.share && plan.clip.key === saved.key && plan.id !== selectedPlan?.id && !duplicateIds.includes('pending-source:'+plan.id)) {
+      writes.push(await encryptLocalRecord(session, 'linkVideos', 'pending-source:' + plan.id, {...plan, share:false}));
+    }
+  }
+  if (selectedPlan) writes.push(await encryptLocalRecord(session, 'linkVideos', 'pending-source:' + selectedPlan.id, selectedPlan));
+  const sendId = saved.sendId ?? saved.id;
+  if (!isLinkVideoSendConfirmed(saved) && (saved.pendingSend || await hasOutboxItem(session, sendId, mutation)
+    || (await loadUploadPlans(session)).some(plan => uploadBelongsToSend(plan, sendId)))) {
+    writes.push(await encryptLocalRecord(session, 'linkVideos', saved.id, {...saved,pendingSend:false}));
+    await cancelOutboxItemLocked(session, sendId, writes, duplicateIds);
+    return sendId;
+  }
+  await commitLinkRecords(session, writes, duplicateIds);
+}
+
+export function readPendingLinkDownload(session: VaultSession, id: string): Promise<PendingLinkDownload | undefined> {
+  return readLinkRecord<PendingLinkDownload>(session, 'pending-source:' + id);
+}
+
+/** Publish the current source intent under the same lease that verified its generation and retires its worker. */
+export async function commitLinkSourceResult(session: VaultSession, plan: PendingLinkDownload, savedId: string,
+  signal: AbortSignal, mutation: VaultMutation): Promise<SavedLinkVideo | undefined> {
+  if (!ownsVaultMutation(session, mutation)) throw staleVaultError();
+  signal.throwIfAborted();
+  const sourceId = plan.id, planKey = 'pending-source:' + sourceId;
+  const saved = await readLinkRecord<SavedLinkVideo>(session, savedId);
+  if (!saved || saved.key !== plan.clip.key) throw Error('Source result mismatch');
+  const hidden = plan.share ? (await loadUiPreferences(session)).hiddenChatMessageIds ?? [] : [];
+  const result = {...saved};
+  if (plan.batchId) Object.assign(result, {batchId:plan.batchId,batchCreatedAt:plan.batchCreatedAt,orderIndex:plan.orderIndex});
+  const previousId = saved.sendId ?? saved.id;
+  const sourceSendId = plan.sendId ?? sourceId;
+  // A separate explicit source selection may finish against a previously confirmed or cancelled album item.
+  if (plan.share && sourceSendId !== previousId && (isLinkVideoSendConfirmed(saved) || hidden.includes(previousId))
+    && !hidden.includes(sourceSendId) && !saved.sendIds?.includes(sourceSendId)) {
+    result.confirmedSendId = saved.confirmedSendId ?? (saved.shared ? previousId : undefined);
+    result.sendId = sourceSendId;
+    result.sendIds = [...new Set([...(saved.sendIds ?? [savedId]), sourceSendId])].slice(-100);
+  }
+  if (plan.share && hidden.includes(sourceSendId) && saved.pendingSend && previousId !== sourceSendId && !hidden.includes(previousId)) {
+    // An older source cannot clear a newer independently authorized saved send.
+    await deleteLocalRecord(session, 'linkVideos', planKey, mutation);
+    return;
+  }
+  result.pendingSend = plan.share && !hidden.includes(sourceSendId) && !hidden.includes(result.sendId ?? savedId)
+    && !isLinkVideoSendConfirmed(result);
+  const row = await encryptLocalRecord(session, 'linkVideos', savedId, result);
+  signal.throwIfAborted();
+  await commitLinkRecords(session, [row], [planKey]);
+  return result;
+}
+
+export async function deletePendingLinkDownload(session:VaultSession,id:string,taskId?:string,mutation?:VaultMutation):Promise<void> {
+  if (!ownsVaultMutation(session, mutation)) return withVaultMutation(session, lease => deletePendingLinkDownload(session,id,taskId,lease));
+  if (taskId && (await readLinkRecord<PendingLinkDownload>(session,'pending-source:'+id))?.taskId !== taskId) return;
+  await deleteLocalRecord(session,'linkVideos','pending-source:'+id,mutation);
+}
+
+export async function storeLinkVideo(session: VaultSession, meta: SavedLinkVideo, file: Blob, signal: AbortSignal, sourceTaskId?: string): Promise<SavedLinkVideo> {
   const scope = localDataScope(session.vault);
   const slot = vaultSpaceId(session.stored), key = session.key, device = session.vault.identity.publicBundle.deviceId;
   const currentVault = () => {
@@ -3883,6 +4057,9 @@ export async function storeLinkVideo(session: VaultSession, meta: SavedLinkVideo
         },stageGuard());
       }
       return await withVaultMutation(session, async () => {
+        if (sourceTaskId && (await readLinkRecord<PendingLinkDownload>(session,'pending-source:'+meta.id))?.taskId !== sourceTaskId) {
+          throw new DOMException('Download superseded', 'AbortError');
+        }
         const existing = (await listLinkVideos(session, signal)).find(item => item.key === meta.key);
         if (existing) { await discard(record.id,pendingKey,attempt); return existing; }
         const db = await openDatabase();
@@ -3909,6 +4086,44 @@ export async function storeLinkVideo(session: VaultSession, meta: SavedLinkVideo
     } catch (cause) { await discard(record.id,pendingKey,attempt); throw cause; }
   }
   return navigator.locks ? navigator.locks.request('chamber-link-import:'+scope,{signal},save) : save();
+}
+/** Delete the local album original and its recovery owners without touching confirmed chat history. */
+export async function deleteLinkVideo(session: VaultSession, id: string, signal: AbortSignal): Promise<void> {
+  const scope = localDataScope(session.vault);
+  const remove = () => withVaultMutation(session, async mutation => {
+    signal.throwIfAborted();
+    const saved = await readLinkRecord<SavedLinkVideo>(session, id);
+    if (!saved) return;
+    const sources = (await listPendingLinkDownloads(session, signal)).filter(plan => plan.id === id || plan.clip.key === saved.key);
+    const sendId = saved.sendId ?? id;
+    const uploads = isLinkVideoSendConfirmed(saved) ? [] : (await loadUploadPlans(session)).filter(plan => uploadBelongsToSend(plan, sendId));
+    if (!isLinkVideoSendConfirmed(saved) && (saved.pendingSend || uploads.length || await hasOutboxItem(session, sendId, mutation))) {
+      await cancelOutboxItem(session, sendId, mutation);
+    }
+    for (const plan of sources) await cancelCipherTransfer(plan.taskId);
+    for (const upload of uploads) {
+      if (upload.v === 2 && upload.transferIntent) await cancelCipherTransfer(upload.transferIntent.transferId);
+    }
+    const db = await openDatabase();
+    try {
+      const expected = session.stored;
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(['vault', 'linkVideos', 'linkVideoParts', 'uploads'], 'readwrite');
+        const guard = tx.objectStore('vault').get(vaultSpaceId(expected));
+        guard.onsuccess = () => { if (!sameStoredVault(guard.result, expected)) tx.abort(); };
+        const records = tx.objectStore('linkVideos'), parts = tx.objectStore('linkVideoParts');
+        records.delete(scope + ':' + id);
+        for (const plan of sources) records.delete(scope + ':pending-source:' + plan.id);
+        for (const upload of uploads) tx.objectStore('uploads').delete(scope + ':' + upload.blobId);
+        parts.delete(IDBKeyRange.bound(scope + ':' + id + ':', scope + ':' + id + ':\uffff'));
+        parts.delete(scope + ':pending:' + id);
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => reject(tx.error ?? staleVaultError());
+      });
+    } finally { db.close(); }
+  });
+  if (navigator.locks) await navigator.locks.request('chamber-link-import:' + scope, {signal}, remove);
+  else await remove();
 }
 export async function readLinkVideo(session: VaultSession, id: string, signal: AbortSignal): Promise<File> {
   const recordId = localDataScope(session.vault) + ':' + id;
@@ -3948,8 +4163,8 @@ export async function readLinkVideo(session: VaultSession, id: string, signal: A
   } finally { db?.close(); }
 }
 /** A new explicit send after confirmation or cancellation owns a fresh message ID. */
-export async function linkVideoSendId(session:VaultSession,id:string):Promise<string> {
-  return withVaultMutation(session,async mutation=>{
+export async function linkVideoSendId(session:VaultSession,id:string,batch?:LinkVideoBatch):Promise<string> {
+  return withVaultMutation(session,async ()=>{
     const row=await transaction<StoredLocalRecord|undefined>('linkVideos','readonly',store=>store.get(localDataScope(session.vault)+':'+id));
     if(!row)throw Error('Private video unavailable');
     const item=await decryptLocalRecord<SavedLinkVideo>(session,'linkVideos',row);
@@ -3958,7 +4173,14 @@ export async function linkVideoSendId(session:VaultSession,id:string):Promise<st
     const confirmedSendId=item.confirmedSendId??(item.shared?sendId:undefined);
     if(isLinkVideoSendConfirmed(item)||preferences.hiddenChatMessageIds?.includes(sendId))sendId=crypto.randomUUID();
     const sendIds=[...new Set([...(item.sendIds??[id]),sendId])].slice(-100);
-    await putLocalRecord(session,'linkVideos',id,{...item,sendId,sendIds,confirmedSendId,pendingSend:true},mutation);
+    const writes = [await encryptLocalRecord(session,'linkVideos',id,{...item,...batch,sendId,sendIds,confirmedSendId,pendingSend:true})];
+    // A menu send can supersede a still-running local-only import of the same clip.
+    for (const plan of await listPendingLinkDownloads(session, new AbortController().signal)) {
+      if (plan.clip.key === item.key && (!plan.share || batch || (plan.sendId ?? plan.id) !== sendId)) {
+        writes.push(await encryptLocalRecord(session, 'linkVideos', 'pending-source:' + plan.id, {...plan, ...batch, share:true, sendId}));
+      }
+    }
+    await commitLinkRecords(session, writes);
     return sendId;
   });
 }
