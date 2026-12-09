@@ -6,7 +6,7 @@
 .desktop-settings-page .space-drawer { background: var(--paper); padding: 0 28px 24px; }
 .desktop-settings-page .space-drawer-scroll { width: min(100%, var(--desktop-content-width, 680px)); margin-inline: auto; }
 .desktop-settings-page .space-drawer-header { min-height: 76px; }
-.desktop-settings-page .space-drawer-header h2 { color: var(--ink); font-size: 20px; }
+.desktop-settings-page .space-drawer-header h2 { color: var(--ink); font-size: 1.25rem; }
 .desktop-settings-page .space-close { display: none; }
 @media (any-pointer: fine) {
   .message .message-text { -webkit-user-select: text; user-select: text; cursor: text; }
@@ -19,17 +19,17 @@
     position: absolute; top: 0; right: 0; left: var(--desktop-sidebar-width); width: auto; max-width: none; margin: 0; height: 100%; min-height: 0;
   }
   #app[data-desktop-workspace='true'] > :is(.backup-page,.recovery-flow-page,.save-entry-page,.cover-practice-page) { overflow-y: auto; padding-inline: max(28px, calc((100% - var(--desktop-sidebar-width) - var(--desktop-content-width, 680px)) / 2)); }
-  #app[data-desktop-workspace='true'] > .desktop-sidebar { position: absolute; inset: 0 auto 0 0; width: 280px; z-index: 80; border-right: 1px solid var(--line); background: var(--surface); }
+  #app[data-desktop-workspace='true'] > .desktop-sidebar { position: absolute; inset: 0 auto 0 0; width: 280px; z-index: 80; border-right: 1px solid var(--line-subtle); background: var(--surface); }
   /* Safari can pan an overflow:hidden shell to reveal the focused composer.
      Only the message list owns scrolling; chrome must stay at its fixed edge. */
   #app[data-desktop-workspace='true'] > .chat-shell[data-scroll-owner='list'] { overflow: clip; }
   .desktop-sidebar .space-drawer { padding: 0 18px 16px; background: var(--surface); }
   .desktop-sidebar .space-drawer-header { min-height: 76px; }
   .space-embedded .space-drawer-header .icon-button { width: 44px; min-width: 44px; }
-  .desktop-sidebar .space-drawer-header h2 { font-size: 16px; }
-  .desktop-sidebar .space-row { min-height: 78px; padding: 12px 8px; border-radius: 14px; }
+  .desktop-sidebar .space-drawer-header h2 { font-size: 1rem; }
+  .desktop-sidebar .space-row { min-height: 78px; padding: 12px 8px; border-radius: var(--radius-control); }
   .desktop-sidebar .space-row.is-selected { min-height: 92px; background: var(--accent-soft); }
-  .desktop-sidebar .space-row.is-selected strong { font-size: 19px; line-height: 1.35; }
+  .desktop-sidebar .space-row.is-selected strong { font-size: 1.1875rem; line-height: 1.35; }
   .desktop-sidebar .space-current-label { margin: 0; }
   .desktop-sidebar .space-selected-check { margin: 0; }
   .desktop-sidebar .space-list-heading { padding: 18px 8px 6px; margin-top: 14px; }
@@ -62,7 +62,7 @@
   .message.outgoing .desktop-message-more { right: 100%; }
   .message:hover .desktop-message-more, .message:focus-within .desktop-message-more { opacity: 1; }
   #app[data-desktop-workspace='true'] .composer.has-meme-panel { padding-bottom: 8px; }
-  #app[data-desktop-workspace='true'] .composer > .meme-panel { inset: auto 28px calc(100% + 8px) auto; width: min(480px, calc(100% - 56px)); height: min(60svh, 580px); max-height: max(100px, calc(100dvh - var(--chat-header-height) - var(--chat-bottom-space) - 16px)); border-bottom: 1px solid var(--glass-border); border-radius: 16px; }
+  #app[data-desktop-workspace='true'] .composer > .meme-panel { inset: auto 28px calc(100% + 8px) auto; width: min(480px, calc(100% - 56px)); height: min(60svh, 580px); max-height: max(100px, calc(100dvh - var(--chat-header-height) - var(--chat-bottom-space) - 16px)); border-bottom: 1px solid var(--line-subtle); border-radius: var(--radius-surface); }
 }
 
 @media (min-width: 1024px) {
@@ -77,7 +77,7 @@
   #app[data-desktop-workspace='true'] .chat-header { background: var(--paper); }
   #app[data-desktop-workspace='true'] .chat-shell .composer { background: var(--composer-surface-current); }
   #app[data-desktop-workspace='true'] .chat-header::before, #app[data-desktop-workspace='true'] .composer::before { display: none; }
-  #app[data-desktop-workspace='true'] .chat-header { border-bottom: 1px solid var(--line); }
+  #app[data-desktop-workspace='true'] .chat-header { border-bottom: 1px solid var(--line-subtle); }
   #app[data-desktop-workspace='true'] .composer:has(.chat-tools:not([hidden])) { background: var(--composer-surface-current); }
 }
 

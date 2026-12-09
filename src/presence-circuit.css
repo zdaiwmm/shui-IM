@@ -50,7 +50,7 @@
   justify-self: center;
   overflow: visible;
   pointer-events: none;
-  --circuit-idle: oklch(72% 0.012 255);
+  --circuit-idle: oklch(72% .006 280);
   --circuit-idle-opacity: .55;
   --circuit-live: oklch(61% 0.185 147);
   --circuit-heart: oklch(63% 0.20 14);
@@ -93,7 +93,7 @@
   27% { transform: scale(1.085); }
 }
 :root[data-color-scheme="dark"] .presence-circuit {
-    --circuit-idle: oklch(74% 0.012 255);
+    --circuit-idle: oklch(74% .006 280);
     --circuit-idle-opacity: .48;
     --circuit-live: oklch(73% 0.18 147);
     --circuit-heart: oklch(71% 0.18 14);

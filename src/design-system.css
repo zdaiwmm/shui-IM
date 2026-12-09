@@ -167,7 +167,7 @@ html[data-keyboard-open='true'] #app .chat-header :is(.icon-button, .space-heart
 #app .space-style-choice[aria-checked='true'] { background: var(--accent-soft); border-color: var(--accent); }
 #app :is(.confirm-dialog, .space-name-dialog, .device-link-panel, .message-copy-panel, .recovery-code-panel) { padding: 20px; border-radius: var(--radius-surface); background: var(--surface-overlay); border-color: var(--line-subtle); box-shadow: var(--shadow); }
 #app :is(.confirm-dialog, .space-name-dialog, .message-copy-panel) h2 { font-size: 1.0625rem; line-height: 1.4; margin-bottom: 12px; }
-#app :is(.space-invite-sheet, .message-info-panel, .password-operation-sheet .password-form) { border-radius: 18px 18px 0 0; padding-inline: 20px; background: var(--surface-raised); }
+#app :is(.space-invite-sheet, .message-info-panel, .password-operation-sheet .password-form) { border-radius: var(--radius-sheet) var(--radius-sheet) 0 0; padding-inline: 20px; background: var(--surface-overlay); box-shadow: var(--shadow); }
 #app .space-invite-sheet { transition-duration: var(--motion-panel); }
 #app .message-info-panel h2, #app .password-operation-sheet h2 { font-size: 1.0625rem; }
 #app .message-info-heading h2 { margin: 0; }
@@ -232,7 +232,7 @@ html[data-keyboard-open='true'] #app .chat-header :is(.icon-button, .space-heart
 #app :is(.recovery-authorization-panel, .recovery-code-panel, .device-link-panel, .space-name-dialog) h2 { font-size: 1.0625rem; line-height: 1.4; }
 #app .recovery-authorization-panel { border-radius: 16px; padding: 20px; background: var(--surface-raised); }
 #app :is(.recovery-code-sheet, .device-link-sheet, .recovery-authorization-sheet) { background: #14101959; -webkit-backdrop-filter: none; backdrop-filter: none; }
-#app .recovery-code-panel.backup-privacy-panel { border-radius: 18px 18px 0 0; }
+#app .recovery-code-panel.backup-privacy-panel { border-radius: var(--radius-sheet) var(--radius-sheet) 0 0; }
 #app .backup-privacy-panel h2 { font-size: 1.0625rem; }
 #app .joint-code-sheet .recovery-code-panel { padding-inline: var(--sheet-inset); }
 #app .access-code, #app .joint-request-code { font-size: 1.5rem; }
@@ -242,7 +242,8 @@ html[data-keyboard-open='true'] #app .chat-header :is(.icon-button, .space-heart
 #app .space-style-copy small, #app .space-setting-group h3 { font-size: .6875rem; }
 #app .menu-panel { border-radius: 16px; }
 #app .menu-panel button { min-height: 44px; font-size: .875rem; }
-#app .space-context-menu, #app .gallery-actions-menu { border-radius: 16px; }
+#app .space-context-menu, #app .gallery-actions-menu { border-radius: var(--radius-surface); }
+#app .space-context-menu { background: var(--surface-overlay); border-color: var(--line-subtle); box-shadow: var(--shadow); }
 #app .gallery-actions-menu > button { min-height: 44px; padding-inline: 16px; font-size: .875rem; }
 #app :is(.gallery-actions-sheet, .gallery-actions-menu) { transition-duration: var(--motion-menu-in); }
 #app .space-context-menu button { min-height: 44px; }
@@ -359,7 +360,7 @@ html[data-keyboard-open='true'] #app .chat-header :is(.icon-button, .space-heart
 #app .confirm-dialog p { font-size: .875rem; line-height: 1.6; }
 #app .confirm-dialog button { min-height: 44px; }
 #app :is(.confirm-overlay, .gallery-actions-sheet) { -webkit-backdrop-filter: none; backdrop-filter: none; }
-#app .confirm-overlay:not(.password-page) { background: #14101959; }
+#app .confirm-overlay:not(.password-page) { background: var(--scrim); }
 #app .dialog-surface, #app .dialog-surface > :is(.recovery-code-panel, .device-link-panel, .message-copy-panel) { transition-duration: var(--motion-local); }
 #app .media-delete-confirm { border: 1px solid var(--line-subtle); border-radius: var(--radius-surface); padding: 16px; background: var(--surface-overlay); box-shadow: var(--shadow); }
 #app .media-delete-confirm p { font-size: .875rem; margin: 0 0 12px; }
