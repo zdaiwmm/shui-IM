@@ -187,7 +187,7 @@ html[data-keyboard-open='true'] #app .chat-header :is(.icon-button, .space-heart
 #app .hidden-album-hint { top: calc(var(--chat-header-height, 48px) + var(--safe-top, 0px) + 8px); border-radius: 12px; background: var(--surface-raised); box-shadow: var(--shadow); }
 #app .gallery-tabs { border-color: var(--line); background: var(--surface); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
 #app .gallery-tabs::before { background: var(--paper-pure); box-shadow: 0 1px 3px #0001; }
-#app .gallery-visibility-button { background: var(--surface); border-color: var(--line); color: var(--ink); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+#app .gallery-visibility-button { background: var(--surface-overlay); border-color: var(--line-subtle); color: var(--ink); box-shadow: var(--shadow); }
 /* All entry, settings and recovery routes use the same compact UI scale. */
 #app :is(.gateway-heading h1, .gateway-intro-content > h1, .pairing-header h1, .fatal-screen h1, .recovery-flow-content > h1) { font-size: 1.625rem; line-height: 1.25; letter-spacing: -.025em; font-weight: 600; }
 #app .gateway { padding-top: clamp(32px, 8svh, 64px); padding-bottom: calc(24px + var(--safe-bottom)); }
@@ -253,7 +253,7 @@ html[data-keyboard-open='true'] #app .chat-header :is(.icon-button, .space-heart
 #app .favorites-empty-mark { width: 48px; height: 48px; margin-bottom: 16px; color: var(--accent); }
 #app .favorites-empty-mark svg { width: 32px; height: 32px; }
 #app .favorites-empty p { font-size: .875rem; }
-#app .photo-details { border-radius: 18px 18px 0 0; }
+#app .photo-details { border-radius: var(--radius-sheet) var(--radius-sheet) 0 0; background: var(--surface-overlay); box-shadow: var(--shadow); }
 #app .photo-details.is-expanded { border-radius: 0; }
 #app .photo-details-handle { height: 44px; min-height: 44px; flex-basis: 44px; margin-bottom: -16px; }
 #app .photo-details > header { flex-basis: 44px; }
@@ -361,9 +361,9 @@ html[data-keyboard-open='true'] #app .chat-header :is(.icon-button, .space-heart
 #app :is(.confirm-overlay, .gallery-actions-sheet) { -webkit-backdrop-filter: none; backdrop-filter: none; }
 #app .confirm-overlay:not(.password-page) { background: #14101959; }
 #app .dialog-surface, #app .dialog-surface > :is(.recovery-code-panel, .device-link-panel, .message-copy-panel) { transition-duration: var(--motion-local); }
-#app .media-delete-confirm { border: 1px solid var(--line); border-radius: 16px; padding: 16px; background: var(--surface-raised); box-shadow: var(--shadow); -webkit-backdrop-filter: none; backdrop-filter: none; }
+#app .media-delete-confirm { border: 1px solid var(--line-subtle); border-radius: var(--radius-surface); padding: 16px; background: var(--surface-overlay); box-shadow: var(--shadow); }
 #app .media-delete-confirm p { font-size: .875rem; margin: 0 0 12px; }
-#app .media-delete-confirm button { font-size: .875rem; min-height: 44px; border-radius: 12px; }
+#app .media-delete-confirm button { font-size: .875rem; min-height: 44px; border-radius: var(--radius-control); background: var(--danger-soft); color: var(--danger); }
 
 /* V1: P1 page hierarchy and compact visuals with independent 44px hit areas. */
 #app .text-button { min-height: 44px; font-size: .875rem; }

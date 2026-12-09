@@ -236,3 +236,132 @@ describe('chat media visual polish batch 2 contracts', () => {
     check(contrast, '#app .voice-recorder :is(.voice-recording-bar, .voice-cancel-bar, .voice-discard, .voice-toggle)', 'border-color: var(--line-strong)');
   });
 });
+
+describe('safe, reader, call and idle-lock visual polish batch 3 contracts', () => {
+  const gallery = read('src/gallery.css');
+  const reader = read('src/document-reader.css');
+  const call = read('src/call.css');
+  const idle = read('src/idle-lock.css');
+  const system = read('src/design-system.css');
+  const chrome = read('src/system-chrome.css');
+  const room = read('src/room-polish.css');
+  const border = 'border: 1px solid var(--line-subtle)';
+  const sheet = 'border-radius: var(--radius-sheet) var(--radius-sheet) 0 0';
+  const control = 'border-radius: var(--radius-control)';
+  const surfaceRadius = 'border-radius: var(--radius-surface)';
+  const pill = 'border-radius: var(--radius-pill)';
+  const overlay = 'background: var(--surface-overlay)';
+  const surface = 'background: var(--surface)';
+  const shadow = 'box-shadow: var(--shadow)';
+  const smallShadow = 'box-shadow: var(--shadow-sm)';
+  const bottom = '--chrome-bottom-surface: var(--surface-overlay)';
+
+  // Check the first rule with this exact selector list in the supplied CSS scope.
+  function checkRule(css: string, selector: string, ...expected: string[]) {
+    const rules = css.matchAll(/([^{}]+)\{([^{}]*)\}/g);
+    for (const [, selectors, block] of rules) {
+      const name = selectors!.replace(/\/\*[\s\S]*?\*\//g, '').trim().replace(/\s+/g, ' ');
+      if (name !== selector) continue;
+      const declarations = block!.split(';').map(s => s.trim().replace(/:\s*/, ': '));
+      for (const value of expected) expect(declarations, selector).toContain(value);
+      return;
+    }
+    throw new Error('Missing CSS rule for ' + selector);
+  }
+
+  it('removes legacy glass variables and cold-blue colors from the component styles', () => {
+    for (const css of [gallery, reader, call, idle]) expect(css).not.toMatch(/--glass|oklch\([^)]*\b255\b/);
+    for (const css of [reader, call]) expect(css).not.toContain('backdrop-filter');
+  });
+
+  it('uses opaque gallery controls and neutral, legible video badges', () => {
+    checkRule(gallery, '.gallery-header > .gallery-tabs', surface, 'box-shadow: inset 0 0 0 1px var(--line-subtle)');
+    checkRule(gallery, '.gallery-visibility-button', overlay, border, shadow);
+    checkRule(system, '#app .gallery-visibility-button', overlay, 'border-color: var(--line-subtle)', 'color: var(--ink)', shadow);
+    checkRule(gallery, '.image-viewer video:fullscreen', 'background: #141214');
+    const badge = 'background: oklch(16% .01 280 / .74)';
+    for (const selector of ['.video-preview > .video-play', '.video-preview > .video-download-control']) {
+      checkRule(gallery, selector, badge, 'color: #fff', 'border: 1px solid oklch(100% 0 0 / .24)');
+    }
+    checkRule(gallery, '.video-duration', 'padding: 2px 7px', pill, badge, 'color: #fff', 'font-size: 0.75rem',
+      'font-variant-numeric: tabular-nums', 'line-height: 1.35', 'pointer-events: none');
+    checkRule(gallery, '.image-viewer .viewer-header .viewer-control, .viewer-video-controls .viewer-control, .viewer-motion-toggle',
+      surface, 'color: var(--ink)', border, 'box-shadow: none');
+  });
+
+  it('matches photo details to system chrome and themes the destructive action', () => {
+    checkRule(gallery, '.photo-details', border, 'border-bottom: 0', sheet, overlay, shadow);
+    checkRule(gallery, '.photo-details section + section', 'border-top: 1px solid var(--line-subtle)');
+    checkRule(system, '#app .photo-details', sheet, overlay, shadow);
+    checkRule(system, '#app .photo-details.is-expanded', 'border-radius: 0');
+    checkRule(chrome, 'html:has(.image-viewer .photo-details)', bottom);
+    checkRule(chrome, 'html:has(.image-viewer .photo-details.is-expanded:not(.is-closing):not(.is-dragging))',
+      bottom, '--chrome-top-surface: var(--surface-overlay)');
+    checkRule(gallery, '.media-delete-confirm', border, surfaceRadius, overlay, shadow, 'color: var(--ink)');
+    checkRule(system, '#app .media-delete-confirm', border, surfaceRadius, overlay, shadow, 'padding: 16px');
+    const danger = [control, 'color: var(--danger)', 'background: var(--danger-soft)'];
+    checkRule(gallery, '.media-delete-confirm button', ...danger);
+    checkRule(system, '#app .media-delete-confirm button', ...danger, 'min-height: 44px', 'font-size: .875rem');
+  });
+
+  it('themes reader search, sheets, and selected reading controls', () => {
+    const controls = '.reader-control, .reader-toolbar, .reader-search';
+    checkRule(reader, controls, border, overlay, smallShadow);
+    checkRule(reader.split('@media (prefers-reduced-transparency: reduce)')[1]!, controls, 'background: var(--paper-pure)');
+    checkRule(reader, '.reader-search:focus-within', 'border-color: var(--focus)',
+      'box-shadow: var(--shadow-sm), 0 0 0 1px color-mix(in oklch, var(--focus) 32%, transparent)');
+    checkRule(reader, '.reader-search output', overlay, border, control, smallShadow, 'font-size: 0.8125rem');
+    checkRule(reader, '.reader-directory', border);
+    checkRule(reader, '.reader-directory button[aria-current="true"]', 'background: var(--accent-soft)', 'color: var(--accent)');
+    checkRule(reader, '.reader-pdf-page', shadow);
+    checkRule(reader, '#app .document-reader :is(.reader-directory-panel,.reader-options-panel)', overlay, sheet, shadow);
+    checkRule(chrome, "html:has(.document-reader [data-presentation='sheet'])", bottom);
+    checkRule(reader, '.document-reader .reader-options-content .reader-mode', control);
+    checkRule(reader, '.document-reader .reader-mode [aria-pressed=true]', overlay, 'color: var(--accent)', smallShadow);
+    checkRule(reader, '.document-reader .reader-zoom', control, surface);
+    checkRule(reader, '.document-reader .reader-paging input', control);
+  });
+
+  it('scales reader labels and both page numbers while keeping search at 16px', () => {
+    for (const selector of ['.reader-title strong', '.reader-directory button', '.reader-status']) {
+      checkRule(reader, selector, 'font-size: 0.875rem');
+    }
+    for (const selector of ['.reader-title > span', '.reader-zoom output']) checkRule(reader, selector, 'font-size: 0.75rem');
+    for (const selector of ['.reader-paging input', '.reader-paging > span']) checkRule(reader, selector, 'font-size: 1rem');
+    checkRule(reader, '.reader-search input', 'font-size: 16px');
+    expect(reader.match(/\bfont-size:\s*[\d.]+px/g)).toHaveLength(1);
+  });
+
+  it('uses neutral call overlays and inverts the muted and camera-off discs', () => {
+    checkRule(call, '.call-video-shade', 'background: linear-gradient(to bottom, oklch(10% .006 280 / .42), transparent 38%, transparent 55%, oklch(10% .006 280 / .5))');
+    checkRule(call, '.call-has-remote-video .call-identity', 'text-shadow: 0 1px 10px oklch(10% .006 280 / .44)');
+    checkRule(call, '.call-local-preview', 'border: 1px solid oklch(100% 0 0 / .18)', surfaceRadius, 'background: #242124', shadow);
+    checkRule(call, '.call-preview-name, .call-preview-muted', pill, 'background: oklch(16% .01 280 / .78)', 'color: #fff');
+    checkRule(call, '.call-toolbar', border, surfaceRadius, 'background: var(--call-controls-surface, var(--surface-overlay))', shadow);
+    checkRule(call, ".call-mic[aria-pressed='true'] .call-control-disc, .call-camera[aria-pressed='false'] .call-control-disc",
+      'color: var(--call-surface)', 'background: var(--call-ink)');
+    checkRule(call, '.call-control:disabled .call-control-label', 'color: var(--call-secondary)', 'opacity: .55');
+    for (const selector of ['.call-playback', '.call-dismiss']) checkRule(call, selector, border, control);
+    checkRule(call.split('@media (prefers-reduced-transparency: reduce), (prefers-contrast: more)')[1]!,
+      '.call-toolbar', 'border-color: var(--line-strong)');
+  });
+
+  it('pulses the incoming avatar with the theme accent and respects reduced motion', () => {
+    checkRule(call, ".call-view[data-phase='incoming'] .call-avatar", 'animation: call-ringing 2.4s ease-out infinite');
+    const ringing = call.split('@keyframes call-ringing')[1]!.split('@media')[0]!;
+    checkRule(ringing, '0%', 'box-shadow: 0 0 0 0 color-mix(in oklch, var(--accent) 30%, transparent)');
+    checkRule(ringing, '70%', 'box-shadow: 0 0 0 14px color-mix(in oklch, var(--accent) 0%, transparent)');
+    checkRule(ringing, '100%', 'box-shadow: 0 0 0 0 transparent');
+    checkRule(call.split('@media (prefers-reduced-motion: reduce)')[1]!, '.call-view *, .call-view *::before, .call-view *::after',
+      'animation: none !important');
+  });
+
+  it('mixes both idle countdown fills against the capsule surface', () => {
+    checkRule(idle, '.idle-lock-prompt', 'font-size: 0.75rem');
+    checkRule(idle, '.idle-lock-capsule', 'height: 28px', border, pill, overlay, smallShadow);
+    checkRule(idle, '.idle-lock-fill', 'background: color-mix(in oklch, var(--accent) 12%, var(--surface-overlay))');
+    checkRule(room, '#app .idle-lock-fill', 'background: color-mix(in oklch,var(--accent) 20%,var(--surface-overlay))',
+      'box-shadow: inset -1px 0 color-mix(in oklch,var(--accent) 28%,transparent)');
+    checkRule(idle, '.auto-lock-options label', 'border-bottom: 1px solid var(--line-subtle)');
+  });
+});

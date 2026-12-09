@@ -117,7 +117,7 @@ try {
       preview: getComputedStyle(document.querySelector('.call-local-preview')).borderRadius,
       heading: parseFloat(getComputedStyle(document.querySelector('.call-peer-name')).fontSize),
     }));
-    assert.equal(geometry.toolbar, '18px', 'narrow and landscape toolbars retain the shared surface radius');
+    assert.equal(geometry.toolbar, '16px', 'narrow and landscape toolbars retain the shared surface radius');
     assert.equal(geometry.preview, '16px');
     assert.ok(geometry.heading <= 28, 'landscape must not restore the old 32px name');
     if (screenshotDirectory) await page.screenshot({ path: path.join(screenshotDirectory, `call-connected-${viewport.width}.png`) });
