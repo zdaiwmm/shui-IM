@@ -155,7 +155,10 @@ try {
     const v = await import('/src/lib/vault.ts');
     f.v = v;
     f.app.uiPreferencesHydrated = true;
-    f.saved = f.records.map((record, index) => ({ ...record, seq:index + 1, payload:{ ...record.payload, kind:'image' } }));
+    f.saved = f.records.map((record, index) => ({
+      ...record, seq:index + 1,
+      payload:{ ...record.payload, kind:'image', sentAt:index === 0 ? '2026-09-01T12:00:00.000Z' : record.payload.sentAt },
+    }));
     f.app.pending.clear();
     for (const record of f.saved) await v.saveHistoryMessage(f.session, record);
     for (let seq=4; seq<=225; seq++) await v.saveHistoryMessage(f.session, {
@@ -182,6 +185,11 @@ try {
   await page.waitForFunction(() => document.querySelector('[data-gallery-count="images"]')?.textContent === '3' && document.querySelector('[data-gallery-count="files"]')?.textContent === '1');
   assert.equal(await page.locator('.gallery-initial-skeleton').count(), 0);
   assert.equal(await page.locator('.gallery-tile').count(), 3, 'Metadata pages appended incomplete thumbnail layouts');
+  const datedSections = await page.locator('.safe-day-heading').allTextContents();
+  assert.equal(datedSections.length, 2, 'Persisted media from two dates lost a date separator');
+  assert.notEqual(datedSections[0], datedSections[1]);
+  assert.equal(await page.locator('#gallery-grid .safe-mosaic-pair').count(), 2, 'A two-item date should fill one row');
+  assert.equal(await page.locator('#gallery-grid .safe-mosaic-wide').count(), 1, 'A single-item date should get a full row');
   const independence = await page.evaluate(async () => {
     const f=window.galleryLoading;
     await f.app.deleteMessageForThisDevice(f.saved[0]);

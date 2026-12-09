@@ -6,8 +6,13 @@ export function createSafeGalleryLayout(grid: HTMLElement, media: boolean) {
   const days = new WeakMap<HTMLElement, { key: string; label: string }>();
   const headings = new Map<HTMLElement, HTMLHeadingElement>();
   const year = new Date().getFullYear();
-  function register(element: HTMLElement, sentAt: string, pinned: boolean) {
-    const day = pinned ? { key: 'pinned', label: uiLiteral('已置顶') } : messageLocalDay(sentAt, year);
+  const calendarDays = new Map<string, { key: string; label: string }>();
+  function register(element: HTMLElement, sentAt: string | number, pinned: boolean) {
+    const date = new Date(sentAt);
+    if (!Number.isFinite(date.getTime())) return;
+    const key = date.toDateString();
+    const day = pinned ? { key: 'pinned', label: uiLiteral('已置顶') } : calendarDays.get(key) ?? messageLocalDay(date.toISOString(), year);
+    if (day && !pinned) calendarDays.set(key, day);
     if (day) days.set(element, day);
   }
   function refresh() {

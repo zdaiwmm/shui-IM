@@ -11137,7 +11137,7 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
     };
     configure(currentInput);
     const open = (accept?: string) => {
-      if (!owner?.isConnected || currentInput.disabled || this.privacyCovered || this.imageBatchUploading) return;
+      if (!owner?.isConnected || currentInput.disabled || this.privacyCovered || (destination === 'gallery' && this.imageBatchUploading)) return;
       // One DOM input owns exactly one native chooser invocation. Removing a
       // stranded owner can then never let its late change/cancel event act on
       // a later invocation launched from the same still-mounted trigger.
@@ -17708,7 +17708,7 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
         tile.addEventListener('click', updateVisibilityButton);
         const cell = document.createElement('div');
         cell.className = 'gallery-local-video-cell';
-        layout?.register(cell, new Date(item.created).toISOString(), false);
+        layout?.register(cell, item.created, false);
         const more = document.createElement('button');
         more.type = 'button';
         more.className = 'link-video-more';
