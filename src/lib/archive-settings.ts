@@ -19,11 +19,17 @@ export function mountArchiveSettings(o:Options):void {
   const begin=()=>{pageAbort?.abort();pageAbort=new AbortController();return AbortSignal.any([o.signal,pageAbort.signal]);};
   const active=()=>o.active()&&!o.signal.aborted;
   const shell=(title:string,content:string)=>uiTemplate`<main class="backup-page archive-page"><header class="subpage-header backup-header"><button class="icon-button" id="archive-back" data-back type="button" aria-label="返回">‹</button><div class="backup-heading"><h1>${title}</h1></div><span class="backup-header-spacer" aria-hidden="true"></span></header><section class="backup-content">${content}</section></main>`;
-  const report=(cause:unknown)=>{if(active()&&!(cause instanceof DOMException&&cause.name==='AbortError'))o.notice(cause instanceof Error?t(cause.message):uiLiteral('操作未完成，请重试'),true);};
+  const report=(cause:unknown)=>{
+    if(!active()||(cause instanceof DOMException&&cause.name==='AbortError'))return;
+    const message=cause instanceof Error?t(cause.message):uiLiteral('操作未完成，请重试');
+    const inline=o.root.querySelector<HTMLElement>(':scope > .archive-page:not(.local-page-outgoing) [data-archive-error]');
+    if(inline)inline.textContent=message;else o.notice(message,true);
+  };
   const show=(html:string,backward=false)=>{const previous=initial?null:o.root.querySelector<HTMLElement>(':scope > .archive-page');initial=false;o.root.innerHTML=html;animatePageReplacement(o.root,previous,o.root.firstElementChild as HTMLElement,backward,o.signal);};
   const leave=()=>{pageAbort?.abort();o.back();};
   const protectTask=(button:HTMLButtonElement,task:()=>Promise<void>)=>{
     if(button.disabled||!active()||!button.isConnected||button.closest('.local-page-outgoing'))return;button.disabled=true;button.setAttribute('aria-busy','true');
+    const inline=o.root.querySelector<HTMLElement>(':scope > .archive-page:not(.local-page-outgoing) [data-archive-error]');if(inline)inline.textContent='';
     void task().catch(report).finally(()=>{if(button.isConnected){button.disabled=false;button.removeAttribute('aria-busy');}});
   };
   function bindBack(callback=leave){o.root.querySelector('[data-back]')!.addEventListener('click',callback);}

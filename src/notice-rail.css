@@ -21,7 +21,7 @@
   translate:none; transform:none; will-change:auto; pointer-events:none; container-type:inline-size;
 }
 #app .page-notice-rail {
-  position:fixed; inset:max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) auto max(8px, env(safe-area-inset-left)); z-index:80;
+  position:fixed; inset:max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) auto max(8px, env(safe-area-inset-left)); z-index:var(--z-notice, 400);
 }
 #app .notice-page-header { isolation:isolate; }
 #app .notice-page-header > .page-notice-rail {
