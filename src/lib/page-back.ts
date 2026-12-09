@@ -14,6 +14,8 @@ export function mountPageBacks(root: HTMLElement): void {
   });
   const normalize = (button: HTMLButtonElement) => {
     if (button.classList.contains('page-back-button') || button.classList.contains('page-back-duplicate')) return;
+    // The Safe owns its original glass return action in the persistent top toolbar.
+    if (button.id === 'gallery-back' && button.closest('.gallery-shell[data-gallery-mode="safe"]')) return;
     const label = button.getAttribute('aria-label') ?? button.textContent?.trim() ?? '';
     if (!matchesSourceText(label,/^返回/u)) return;
     if (button.closest('.confirm-overlay:not(.password-page),.space-modal-overlay,.form-input-overlay,.page-transition-outgoing')) return;

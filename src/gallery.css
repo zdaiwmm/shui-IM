@@ -582,3 +582,64 @@
   .media-delete-confirm { background: var(--paper); backdrop-filter: none; -webkit-backdrop-filter: none; }
   .viewer-video-controls.has-delete .viewer-control, .viewer-video-timeline { background: #222; backdrop-filter: none; -webkit-backdrop-filter: none; }
 }
+
+/* The Safe has its own dated collection. Favorites keeps its compact grid. */
+#app .gallery-shell[data-gallery-mode="safe"] > .gallery-grid {
+  --safe-gutter: clamp(12px, 4.6vw, 28px);
+  box-sizing: border-box;
+  max-width: 820px;
+  margin-inline: auto;
+  padding-inline: max(var(--safe-gutter), env(safe-area-inset-left)) max(var(--safe-gutter), env(safe-area-inset-right));
+  padding-top: calc(var(--gallery-header-height) + 12px);
+  padding-bottom: max(72px, calc(env(safe-area-inset-bottom) + 56px));
+  gap: 5px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.safe-collection-heading, .safe-day-heading { grid-column: 1 / -1; }
+.safe-collection-heading {
+  display: flex; justify-content: space-between; align-items: baseline;
+  gap: 16px; padding-block: 4px 8px;
+}
+.safe-collection-heading[hidden] { display: none; }
+.safe-collection-heading h1 { margin: 0; font-size: clamp(2rem, 6vw, 2.875rem); line-height: 1.2; }
+.safe-collection-heading span, .safe-day-heading { color: var(--ink-muted); font-size: .875rem; }
+.safe-collection-heading span { font-variant-numeric: tabular-nums; }
+.safe-day-heading { font-weight: 600; margin: 14px 0 4px; }
+#app .gallery-shell[data-gallery-mode="safe"] .gallery-grid > :is(.gallery-tile, .gallery-local-video-cell, .gallery-initial-skeleton) {
+  grid-column: span 2;
+  border-radius: 9px;
+}
+#app .gallery-shell[data-gallery-mode="safe"] .gallery-grid > .safe-mosaic-lead { grid-column: span 4; grid-row: span 2; aspect-ratio: auto; }
+#app .gallery-shell[data-gallery-mode="safe"] .gallery-grid > .safe-mosaic-pair { grid-column: span 3; aspect-ratio: 1.6; }
+#app .gallery-shell[data-gallery-mode="safe"] .gallery-grid > .safe-mosaic-wide { grid-column: 1 / -1; aspect-ratio: 2.5; }
+#app .gallery-shell[data-gallery-mode="safe"] .gallery-local-video-cell > .gallery-tile { height: 100%; width: 100%; }
+#app .gallery-shell[data-gallery-mode="safe"] .gallery-grid > .gallery-file {
+  grid-column: 1 / -1; width: 100%;
+  background: var(--surface-raised); border-radius: var(--radius-control);
+  padding: 12px 14px; min-height: 64px;
+}
+#app .gallery-shell[data-gallery-mode="safe"] .gallery-grid > .gallery-empty { grid-column: 1 / -1; }
+@media (min-width: 600px) {
+  #app .gallery-shell[data-gallery-mode="safe"] > .gallery-grid { gap: 8px; }
+}
+
+/* Keep native video chrome, image details and destructive actions in their existing owners. */
+#app .image-viewer[data-safe-viewer]:not(.video-viewer, .has-photo-details, [data-native-video]) {
+  --safe-viewer-bottom: max(26px, env(safe-area-inset-bottom));
+  --safe-viewer-right: max(20px, env(safe-area-inset-right));
+}
+#app .image-viewer[data-safe-viewer]:not(.video-viewer, .has-photo-details, [data-native-video]) .viewer-header {
+  bottom: 0; align-content: start; align-items: center; pointer-events: none;
+}
+#app .image-viewer[data-safe-viewer]:not(.video-viewer, .has-photo-details, [data-native-video]) [data-viewer-details] { grid-column: 3; }
+#app .image-viewer[data-safe-viewer]:not(.video-viewer, .has-photo-details, [data-native-video]) .viewer-header > div {
+  position: absolute; left: max(14px, env(safe-area-inset-left)); bottom: var(--safe-viewer-bottom);
+  max-width: calc(100% - var(--safe-viewer-right) - max(14px, env(safe-area-inset-left)) - 158px);
+  text-align: start; pointer-events: none;
+}
+#app .image-viewer[data-safe-viewer]:not(.video-viewer, .has-photo-details, [data-native-video]) .viewer-metadata { justify-content: start; }
+#app .image-viewer[data-safe-viewer]:not(.video-viewer, .has-photo-details, [data-native-video]) .viewer-nav:not([hidden]) {
+  display: grid; top: auto; bottom: var(--safe-viewer-bottom); left: auto; margin: 0;
+}
+#app .image-viewer[data-safe-viewer]:not(.video-viewer, .has-photo-details, [data-native-video]) .viewer-next { right: calc(var(--safe-viewer-right) + 52px); }
+#app .image-viewer[data-safe-viewer]:not(.video-viewer, .has-photo-details, [data-native-video]) .viewer-previous { right: calc(var(--safe-viewer-right) + 104px); }

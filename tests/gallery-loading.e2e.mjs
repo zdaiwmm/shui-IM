@@ -136,6 +136,37 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('.gallery-tile[data-thumbnail-state="loaded"] img').length === 3);
   assert(await page.locator('.gallery-tile img').evaluateAll(images => images.every(image => image.complete && image.naturalWidth > 0 && getComputedStyle(image).filter.includes('blur('))), 'Decoded images did not retain their default concealment');
 
+  const composition = await page.locator('#gallery-grid').evaluate(grid => {
+    const items = [...grid.querySelectorAll('.gallery-tile')].map(tile => tile.getBoundingClientRect());
+    return {
+      days: grid.querySelectorAll('.safe-day-heading').length,
+      title: grid.querySelector('.safe-collection-heading h1')?.textContent,
+      leadWidth: items[0]?.width, nextWidth: items[1]?.width,
+    };
+  });
+  assert.equal(composition.days, 1, 'Items on one local date split into duplicate sections');
+  assert.equal(composition.title, '相册');
+  assert(composition.leadWidth > composition.nextWidth * 1.9, 'The dated media section lost its lead image');
+
+  // A user can open the upload menu before a visual panel transition has finished.
+  // Exercise both activations in one task so a slower CI runner cannot hide the race.
+  await page.locator('#gallery-tab-files').click();
+  await page.locator('#gallery-grid[aria-labelledby="gallery-tab-files"]').waitFor();
+  const panelAfterClick = await page.evaluate(() => {
+    document.querySelector('#gallery-tab-images').click();
+    const opener = document.querySelector('#open-gallery-image-picker');
+    opener.click();
+    return document.querySelector('#gallery-grid').getAttribute('aria-labelledby');
+  });
+  assert.equal(panelAfterClick, 'gallery-tab-images', 'Safe tab selection must commit the panel before a subsequent add action');
+  const [picker] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.getByRole('menuitem', { name: '文件', exact: true }).click(),
+  ]);
+  assert(await page.evaluate(input => input.isConnected && input === window.galleryLoading.app.imagePickerInput, picker.element()),
+    'Rapid tab → add must open the current native chooser owner');
+  await picker.setFiles([]);
+
   // Test entry before encrypted metadata can resolve, not only slow original downloads.
   await page.setViewportSize({ width:390, height:844 });
   await page.evaluate(async () => {
@@ -143,7 +174,10 @@ try {
     const v = await import('/src/lib/vault.ts');
     f.v = v;
     f.app.uiPreferencesHydrated = true;
-    f.saved = f.records.map((record, index) => ({ ...record, seq:index + 1, payload:{ ...record.payload, kind:'image' } }));
+    f.saved = f.records.map((record, index) => ({
+      ...record, seq:index + 1,
+      payload:{ ...record.payload, kind:'image', sentAt:index === 0 ? '2026-09-01T12:00:00.000Z' : record.payload.sentAt },
+    }));
     f.app.pending.clear();
     for (const record of f.saved) await v.saveHistoryMessage(f.session, record);
     for (let seq=4; seq<=225; seq++) await v.saveHistoryMessage(f.session, {
@@ -170,6 +204,11 @@ try {
   await page.waitForFunction(() => document.querySelector('[data-gallery-count="images"]')?.textContent === '3' && document.querySelector('[data-gallery-count="files"]')?.textContent === '1');
   assert.equal(await page.locator('.gallery-initial-skeleton').count(), 0);
   assert.equal(await page.locator('.gallery-tile').count(), 3, 'Metadata pages appended incomplete thumbnail layouts');
+  const datedSections = await page.locator('.safe-day-heading').allTextContents();
+  assert.equal(datedSections.length, 2, 'Persisted media from two dates lost a date separator');
+  assert.notEqual(datedSections[0], datedSections[1]);
+  assert.equal(await page.locator('#gallery-grid .safe-mosaic-pair').count(), 2, 'A two-item date should fill one row');
+  assert.equal(await page.locator('#gallery-grid .safe-mosaic-wide').count(), 1, 'A single-item date should get a full row');
   const independence = await page.evaluate(async () => {
     const f=window.galleryLoading;
     await f.app.deleteMessageForThisDevice(f.saved[0]);

@@ -1,5 +1,11 @@
 # Quiet Room Design System
 
+## 2026-12-10 保险箱相册与文件
+
+创建者保险箱采用[完整相册 V2](docs/requirements/2026-12-10-gallery-glass-tabs/README.md)。顶部保留返回、宽 160px／高 44px 的分类轨道和添加菜单。标签、按钮、菜单以本地 Liquid Glass 控件呈现，深浅主题取当前页面的语义颜色。透镜折射分类文字；媒体像素和页面内容不进入玻璃纹理。减少动态、减少透明度和无 WebGL 的浏览器可使用同一组操作。
+
+真实列表使用当前访问可见的投影，置顶项独立，照片和视频按日期展示拼图；文件显示列表。媒体首次点按显露、再次点按打开，查看器中的关闭和翻页沿用原有手势和权限。收藏、聊天气泡及其查看器沿用各自的布局。
+
 ## 2026-12-09 主应用视觉精修
 
 经对照预览确认四项调整：设置页图标改为方案 A 主题微染（`--accent-soft` / `--accent`，高危项使用 `--danger-soft` / `--danger`），分组卡片统一 `12px` 圆角与 `--line-subtle` 细边；数字应用锁页及系统栏采样接入当前 9 套主题 `--paper` / `--surface-raised` / `--accent`；修复暗黑模式表面层级反转并新增 `--surface-overlay`（`paper < paper-pure < surface < surface-raised < surface-overlay`），统一主卡片与弹窗圆角为 `16px`，保留可见表单原位报错（输入修改自动清除并同步提示轨），提示轨层级提升至 `--z-notice: 400`；聊天与相册长按遮罩移除 `backdrop-filter` 过渡改用纯透明度，桌面子页阅读轨统一收敛为 `680px`。

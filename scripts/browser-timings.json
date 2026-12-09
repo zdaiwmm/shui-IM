@@ -3,6 +3,9 @@
   "sourceSha": "e6dfcedccedd8b8adcea9a97224478c23fd59578",
   "sourceRun": 40482174872,
   "sourceAttempt": 1,
+  "sourceOverrides": {
+    "tests/gallery-glass.e2e.mjs": { "sourceRun": 48366287596, "sourceAttempt": 1, "sourceSha": "54deb5082491f921c905ac3049929532ff630a4e" }
+  },
   "durationsMs": {
     "tests/admin-collection-ui.e2e.mjs": 2060,
     "tests/admin-workspace.e2e.mjs": 2790,
@@ -35,6 +38,7 @@
     "tests/file-interactions.e2e.mjs": 15230,
     "tests/file-outbox.e2e.mjs": 1730,
     "tests/frontend-lifecycle.e2e.mjs": 39770,
+    "tests/gallery-glass.e2e.mjs": 10580,
     "tests/gallery-loading.e2e.mjs": 4360,
     "tests/history-restore.e2e.mjs": 13400,
     "tests/joint-recovery.e2e.mjs": 2630,

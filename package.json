@@ -52,6 +52,8 @@
     "@noble/curves": "2.0.1",
     "@noble/hashes": "2.3.0",
     "@scure/bip39": "2.4.0",
+    "@ui-sdk/core": "0.1.0-beta.13",
+    "@ui-sdk/react": "0.1.0-beta.13",
     "@zip.js/zip.js": "2.13.1",
     "dompurify": "3.5.1",
     "epubjs": "0.3.93",
@@ -61,6 +63,8 @@
     "pdfjs-dist": "6.3.289",
     "protobufjs": "8.8.0",
     "qrcode": "1.5.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "ts-mls": "1.6.4",
     "web-push": "3.6.7",
     "ws": "8.23.1"
