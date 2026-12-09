@@ -152,7 +152,7 @@ html[data-keyboard-open='true'] #app .chat-header :is(.icon-button, .space-heart
 #app .preference-content { padding-top: 20px; }
 #app .preference-choice { min-height: 48px; padding-block: 8px; font-size: .875rem; }
 #app .theme-swatch { width: 24px; height: 24px; }
-#app :is(.device-card, .device-security-note, .device-safety-code) { border-radius: 14px; }
+#app :is(.device-card, .device-security-note, .device-safety-code) { border-radius: var(--radius-surface); border-color: var(--line-subtle); box-shadow: var(--shadow-sm); }
 #app .space-drawer { border-radius: 18px; padding-inline: 20px; transition-duration: var(--motion-panel); }
 #app .space-drawer-header { min-height: 60px; }
 #app .space-drawer-header h2 { font-size: 1.0625rem; letter-spacing: 0; }
@@ -165,7 +165,7 @@ html[data-keyboard-open='true'] #app .chat-header :is(.icon-button, .space-heart
 #app .space-drawer-footer .space-settings-entry { min-height: 48px; border-radius: 12px; }
 #app .space-style-choice { padding: 16px; border-radius: 14px; gap: 12px; }
 #app .space-style-choice[aria-checked='true'] { background: var(--accent-soft); border-color: var(--accent); }
-#app :is(.confirm-dialog, .space-name-dialog, .device-link-panel, .message-copy-panel, .recovery-code-panel) { padding: 20px; border-radius: 16px; box-shadow: var(--shadow); }
+#app :is(.confirm-dialog, .space-name-dialog, .device-link-panel, .message-copy-panel, .recovery-code-panel) { padding: 20px; border-radius: var(--radius-surface); background: var(--surface-overlay); border-color: var(--line-subtle); box-shadow: var(--shadow); }
 #app :is(.confirm-dialog, .space-name-dialog, .message-copy-panel) h2 { font-size: 1.0625rem; line-height: 1.4; margin-bottom: 12px; }
 #app :is(.space-invite-sheet, .message-info-panel, .password-operation-sheet .password-form) { border-radius: 18px 18px 0 0; padding-inline: 20px; background: var(--surface-raised); }
 #app .space-invite-sheet { transition-duration: var(--motion-panel); }
@@ -306,7 +306,7 @@ html[data-keyboard-open='true'] #app .chat-header :is(.icon-button, .space-heart
 
 /* Focus separates one selected message from the conversation; menus stay opaque. */
 #app .message-actions { width: min(216px, calc(100vw - 24px)); transition-duration: var(--motion-menu-in); }
-#app .message-action-list, #app .message-reaction-picker { border-color: var(--line); background: var(--surface-raised); box-shadow: var(--shadow); -webkit-backdrop-filter: none; backdrop-filter: none; transition-duration: var(--motion-menu-in); }
+#app .message-action-list, #app .message-reaction-picker { border-color: var(--line-subtle); background: var(--surface-overlay); box-shadow: var(--shadow); -webkit-backdrop-filter: none; backdrop-filter: none; transition-duration: var(--motion-menu-in); }
 #app .message-action-list { padding: 4px 0; border-radius: 16px; }
 #app .message-action-list > button { min-height: 44px; padding-inline: 16px; gap: 12px; font-size: .875rem; border-top: 0; }
 #app .message-action-list > button svg { width: 20px; height: 20px; flex-basis: 20px; }
@@ -319,7 +319,7 @@ html[data-keyboard-open='true'] #app .chat-header :is(.icon-button, .space-heart
 #app .message-actions.is-closing, #app .message-actions.is-closing :is(.message-action-list, .message-reaction-picker),
 #app .message-actions-backdrop.is-closing, #app .gallery-actions-sheet.is-closing,
 #app .gallery-actions-sheet.is-closing .gallery-actions-menu { transition-duration: var(--motion-menu-out); }
-#app .message-actions-backdrop.is-visible { background: #16101a40; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+#app .message-actions-backdrop.is-visible { background: var(--scrim); -webkit-backdrop-filter: none; backdrop-filter: none; }
 #app .message-action-preview { overflow: hidden; border-radius: 16px; }
 #app .message-action-preview > .message-bubble { height: auto; min-height: 100%; box-shadow: none; }
 #app .message-action-preview > .image-bubble { height: 100%; }
@@ -367,7 +367,7 @@ html[data-keyboard-open='true'] #app .chat-header :is(.icon-button, .space-heart
 
 /* V1: P1 page hierarchy and compact visuals with independent 44px hit areas. */
 #app .text-button { min-height: 44px; font-size: .875rem; }
-#app .simple-confirm { width: min(100%, 280px); padding: 20px 16px 0; border-radius: 14px; gap: 12px; }
+#app .simple-confirm { width: min(100%, 280px); padding: 20px 16px 0; border-radius: var(--radius-surface); gap: 12px; }
 #app .simple-confirm-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 4px -16px 0; border-top: 1px solid var(--line); }
 #app .simple-confirm-actions button { min-width: 0; padding: 10px 6px; border: 0; border-radius: 0; background: transparent; color: var(--accent); font-size: .875rem; line-height: 1.4; box-shadow: none; }
 #app .simple-confirm-actions button + button { border-left: 1px solid var(--line); }
@@ -378,22 +378,18 @@ html[data-keyboard-open='true'] #app .chat-header :is(.icon-button, .space-heart
 #app .is-settings-page { -webkit-font-smoothing: antialiased; }
 #app .is-settings-page .space-drawer-header h2 { text-align: center; color: var(--ink); font-weight: 600; }
 #app .is-settings-page .space-drawer-scroll { padding: 18px 16px max(16px, env(safe-area-inset-bottom)); }
-#app .space-setting-card { overflow: hidden; border-radius: 10px; background: var(--surface-raised); }
+#app .space-setting-card { overflow: hidden; border: 1px solid var(--line-subtle); border-radius: var(--radius-control); background: var(--surface-raised); box-shadow: var(--shadow-sm); }
 #app .space-setting-card .space-setting { padding: 8px 12px; font-size: .875rem; font-weight: 400; line-height: normal; text-align: left; }
 #app .space-setting-label { overflow-wrap: anywhere; line-height: normal; }
 #app .space-setting-value { margin-left: auto; font-size: .75rem; color: var(--ink-muted); white-space: normal; text-align: right; }
-#app .space-setting-icon { width: 24px; height: 24px; border-radius: 6px; background: #617fca; color: #fff; }
+#app .space-setting-icon { width: 24px; height: 24px; border-radius: 7px; background: var(--accent-soft); color: var(--accent); }
 #app .space-setting-icon svg { width: 17px; height: 17px; }
-#app [data-setting='presence-style-setting'] { background: #c45271; }
-#app [data-setting='notification-settings'] { background: #bf5b48; }
-#app [data-setting='auto-lock-settings'], #app [data-setting='manage-devices'], #app [data-setting='passkey-management'] { background: #527e70; }
-#app [data-setting='backup-settings'], #app [data-setting='local-history-backup'], #app [data-setting='local-history-restore'], #app [data-setting='recover-other-space'] { background: #8766af; }
-#app [data-setting='cover-practice-menu'] { background: #a06f33; }
-#app [data-setting='release-history'] { background: #697b8b; }
+#app .space-setting.is-danger .space-setting-icon { background: var(--danger-soft); color: var(--danger); }
 #app .notification-lead { margin-top: 0; }
-#app .notification-controls, #app .notification-space-list { padding-inline: 12px; border-radius: 10px; background: var(--surface-raised); }
+#app .notification-controls, #app .notification-space-list { padding-inline: 12px; border: 1px solid var(--line-subtle); border-radius: var(--radius-control); background: var(--surface-raised); box-shadow: var(--shadow-sm); }
 #app .notification-row:last-child { border-bottom: 0; }
-#app .notification-copy-entry { padding-inline: 12px; margin-bottom: 20px; border-radius: 10px; background: var(--surface-raised); }
+#app .notification-copy-entry { padding-inline: 12px; margin-bottom: 20px; border: 1px solid var(--line-subtle); border-radius: var(--radius-control); background: var(--surface-raised); box-shadow: var(--shadow-sm); }
+#app .form-error[role='alert']:not(.sr-only):not(:empty) { padding: 10px 12px; border-radius: var(--radius-control); border: 1px solid color-mix(in oklch, var(--danger) 28%, transparent); background: var(--danger-soft); color: var(--danger); font-size: .8125rem; line-height: 1.5; }
 #app .notification-row strong { font-size: .875rem; }
 #app .password-operation-sheet .password-form { display: flex; flex-direction: column; overflow: hidden; max-height: calc(var(--password-viewport-height, 100dvh) - 16px); gap: 0; }
 #app .password-operation-sheet .password-page-content { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
@@ -413,7 +409,7 @@ html[data-keyboard-open='true'] #app .chat-header :is(.icon-button, .space-heart
   #app :is(.joint-code-sheet, .history-restore-sheet, .backup-privacy-sheet) { padding: 24px; place-items: center; align-content: center; }
   #app :is(.joint-code-sheet, .history-restore-sheet, .backup-privacy-sheet) > .recovery-code-panel { border-radius: 16px; }
   #app :is(.joint-code-sheet, .history-restore-sheet, .backup-privacy-sheet) > .recovery-code-panel::before { display: none; }
-  #app .desktop-settings-page .space-drawer-scroll { width: min(100%, 600px); }
+  #app .desktop-settings-page .space-drawer-scroll { width: min(100%, var(--desktop-content-width, 680px)); }
   #app .desktop-settings-page .space-drawer-header { padding-inline: 28px; }
 }
 @media (forced-colors: active) {

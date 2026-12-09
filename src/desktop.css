@@ -4,7 +4,7 @@
 .space-embedded .space-drawer { position: relative; inset: auto; width: 100%; height: 100%; transform: none; border: 0; border-radius: 0; box-shadow: none; transition: none; }
 .desktop-settings-page { height: 100%; min-height: 0; overflow: hidden; background: var(--paper); }
 .desktop-settings-page .space-drawer { background: var(--paper); padding: 0 28px 24px; }
-.desktop-settings-page .space-drawer-scroll { width: min(100%, 720px); margin-inline: auto; }
+.desktop-settings-page .space-drawer-scroll { width: min(100%, var(--desktop-content-width, 680px)); margin-inline: auto; }
 .desktop-settings-page .space-drawer-header { min-height: 76px; }
 .desktop-settings-page .space-drawer-header h2 { color: var(--ink); font-size: 20px; }
 .desktop-settings-page .space-close { display: none; }
@@ -18,7 +18,7 @@
   #app[data-desktop-workspace='true'] > :is(.chat-shell,.gallery-shell,.device-shell,.backup-page,.recovery-flow-page,.image-detail,.desktop-settings-page,.save-entry-page,.cover-practice-page) {
     position: absolute; top: 0; right: 0; left: var(--desktop-sidebar-width); width: auto; max-width: none; margin: 0; height: 100%; min-height: 0;
   }
-  #app[data-desktop-workspace='true'] > :is(.backup-page,.recovery-flow-page,.save-entry-page,.cover-practice-page) { overflow-y: auto; padding-inline: max(28px, calc((100% - var(--desktop-sidebar-width) - 720px) / 2)); }
+  #app[data-desktop-workspace='true'] > :is(.backup-page,.recovery-flow-page,.save-entry-page,.cover-practice-page) { overflow-y: auto; padding-inline: max(28px, calc((100% - var(--desktop-sidebar-width) - var(--desktop-content-width, 680px)) / 2)); }
   #app[data-desktop-workspace='true'] > .desktop-sidebar { position: absolute; inset: 0 auto 0 0; width: 280px; z-index: 80; border-right: 1px solid var(--line); background: var(--surface); }
   /* Safari can pan an overflow:hidden shell to reveal the focused composer.
      Only the message list owns scrolling; chrome must stay at its fixed edge. */
@@ -47,7 +47,7 @@
   #app[data-desktop-workspace='true'] :is(.gallery-header,.device-header) { padding-inline: 28px; grid-template-columns: 44px 44px minmax(0,1fr) auto; }
   #app[data-desktop-workspace='true'] :is(.gallery-grid,.device-content) { padding-inline: 28px; }
   #app[data-desktop-workspace='true'] .gallery-grid { grid-template-columns: repeat(auto-fill,minmax(160px,1fr)); align-content: start; }
-  #app[data-desktop-workspace='true'] .device-content { width: min(100%, 800px); margin-inline: auto; }
+  #app[data-desktop-workspace='true'] .device-content { width: min(100%, var(--desktop-content-width, 680px)); margin-inline: auto; }
   #app > .gateway:not(.save-entry-page) { max-width: 520px; margin-inline: auto; }
   #app[data-desktop-workspace='true'] .access-composer { width: min(100%, 520px); margin-inline: auto; box-sizing: border-box; }
 }

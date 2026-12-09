@@ -138,20 +138,15 @@
   position: fixed;
   inset: 0;
   z-index: 35;
-  background: transparent;
-  opacity: 1;
-  transition: opacity 320ms ease-out, background-color 320ms ease-out, backdrop-filter 320ms ease-out, -webkit-backdrop-filter 320ms ease-out;
-  -webkit-backdrop-filter: blur(0);
-  backdrop-filter: blur(0);
+  background: var(--scrim, oklch(13% 0.01 255 / 0.28));
+  opacity: 0;
+  transition: opacity var(--motion-menu-in, 180ms) ease-out;
   touch-action: none;
 }
 
-.message-actions-backdrop.is-visible { background: oklch(13% 0.01 255 / 0.22); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+.message-actions-backdrop.is-visible { opacity: 1; }
 .message-actions-backdrop.is-closing {
-  opacity: 1;
-  background: transparent;
-  -webkit-backdrop-filter: blur(0);
-  backdrop-filter: blur(0);
+  opacity: 0;
   pointer-events: none;
 }
 
@@ -259,12 +254,10 @@
   position: fixed;
   inset: 0;
   z-index: 45;
-  background: oklch(13% 0.01 255 / 0.2);
-  -webkit-backdrop-filter: blur(2px);
-  backdrop-filter: blur(2px);
+  background: var(--scrim, oklch(13% 0.01 255 / 0.28));
   touch-action: none;
   opacity: 0;
-  transition: opacity 320ms ease-out, backdrop-filter 320ms ease-out, -webkit-backdrop-filter 320ms ease-out;
+  transition: opacity var(--motion-menu-in, 180ms) ease-out;
 }
 .gallery-actions-sheet.is-visible { opacity: 1; }
 .gallery-actions-sheet.is-closing { opacity: 0; pointer-events: none; }

@@ -1,5 +1,9 @@
 # Quiet Room Design System
 
+## 2026-12-09 主应用视觉精修
+
+经对照预览确认四项调整：设置页图标改为方案 A 主题微染（`--accent-soft` / `--accent`，高危项使用 `--danger-soft` / `--danger`），分组卡片统一 `12px` 圆角与 `--line-subtle` 细边；数字应用锁页及系统栏采样接入当前 9 套主题 `--paper` / `--surface-raised` / `--accent`；修复暗黑模式表面层级反转并新增 `--surface-overlay`（`paper < paper-pure < surface < surface-raised < surface-overlay`），统一主卡片与弹窗圆角为 `16px`，保留可见表单原位报错（输入修改自动清除并同步提示轨），提示轨层级提升至 `--z-notice: 400`；聊天与相册长按遮罩移除 `backdrop-filter` 过渡改用纯透明度，桌面子页阅读轨统一收敛为 `680px`。
+
 ## 2026-11-19 X Article 阅读器
 
 文章摘要与标题、作者放在原消息气泡中。阅读器接近全屏，顶部固定关闭图标，正文按原文顺序排版并单独滚动。视频切换时按当前视频比例调整画面。播放器默认静音，用扬声器图标切换声音，图标热区 44px。[确认范围与验收](docs/requirements/2026-11-18-x-post-chat-card/README.md#x-article-与发送后解析2026-11-19)
