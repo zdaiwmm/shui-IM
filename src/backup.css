@@ -68,8 +68,8 @@
 
 .backup-settings-group {
   overflow: visible;
-  border: 1px solid var(--line);
-  border-radius: 20px;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-surface);
   background: var(--surface-raised);
 }
 
@@ -81,7 +81,7 @@
 }
 
 .backup-setting + .backup-setting {
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--line-subtle);
 }
 
 .backup-setting-copy {
@@ -209,7 +209,7 @@
   min-height: 48px;
   padding: 12px 13px;
   border: 1px solid var(--line-strong);
-  border-radius: 13px;
+  border-radius: var(--radius-control);
   background: var(--paper-pure);
   color: var(--ink);
   font: inherit;
@@ -218,8 +218,8 @@
 .local-recovery-code {
   display: block;
   padding: 1rem;
-  border: 1px solid var(--line);
-  border-radius: 14px;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-control);
   background: var(--surface);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: .82rem;
@@ -261,7 +261,7 @@
 .history-restore-progress::-webkit-progress-value { background: var(--accent); border-radius: 8px; }
 .history-restore-progress::-moz-progress-bar { background: var(--accent); }
 .history-restore-counts { margin: 20px 0; font-size: .88rem; }
-.history-restore-counts > div { display: flex; justify-content: space-between; gap: 12px; padding: 13px 0; border-bottom: 1px solid var(--line); }
+.history-restore-counts > div { display: flex; justify-content: space-between; gap: 12px; padding: 13px 0; border-bottom: 1px solid var(--line-subtle); }
 .history-restore-counts dd { margin: 0; font-variant-numeric: tabular-nums; }
 .history-restore-counts dt { flex-shrink: 0; }
 .history-restore-counts small { display: block; margin-top: 5px; color: var(--ink-muted); font-size: .72rem; line-height: 1.5; white-space: pre-line; }
@@ -278,27 +278,27 @@
 
 /* Backup/recovery entry pages share the existing subpage and dialog tokens. */
 .backup-hub { max-width: 40rem; margin: 0 auto; }
-.backup-hub .backup-header h1 { margin: 0; font-size: 20px; }
+.backup-hub .backup-header h1 { margin: 0; font-size: 1.25rem; }
 .backup-hub-content { min-height: 0; overflow-y: auto; align-content: start; display: grid; gap: 16px; padding: 12px 20px 24px; }
-.backup-hub-intro, .backup-hub-footnote { color: var(--ink-muted); margin: 0; font-size: 14px; line-height: 1.6; }
-.backup-option { padding: 20px; border: 1px solid var(--line); border-radius: 20px; background: var(--surface); }
-.backup-option h2 { margin: 0 0 6px; font-size: 17px; }
-.backup-option p { margin: 0 0 16px; color: var(--ink-muted); font-size: 14px; line-height: 1.6; }
+.backup-hub-intro, .backup-hub-footnote { color: var(--ink-muted); margin: 0; font-size: 0.875rem; line-height: 1.6; }
+.backup-option { padding: 20px; border: 1px solid var(--line-subtle); border-radius: var(--radius-surface); background: var(--surface); }
+.backup-option h2 { margin: 0 0 6px; font-size: 1.0625rem; }
+.backup-option p { margin: 0 0 16px; color: var(--ink-muted); font-size: 0.875rem; line-height: 1.6; }
 .backup-option > button:not(.text-button) { width: 100%; }
-.backup-option small { display: block; margin-top: 12px; color: var(--ink-muted); font-size: 12px; line-height: 1.5; }
+.backup-option small { display: block; margin-top: 12px; color: var(--ink-muted); font-size: 0.75rem; line-height: 1.5; }
 .backup-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .backup-switch-row p { margin-bottom: 0; }
 .backup-toggle { flex: 0 0 48px; width: 48px; position: relative; height: 44px; border: 0; border-radius: 20px; padding: 10px 3px; background: transparent; cursor: pointer; }
 .backup-toggle::before { content: ""; position: absolute; inset: 7px 0; border-radius: 20px; background: var(--ink-faint); }
-.backup-toggle span { position: relative; display: block; width: 24px; height: 24px; border-radius: 50%; background: white; box-shadow: 0 1px 4px #0002; transition: transform 160ms; }
+.backup-toggle span { position: relative; display: block; width: 24px; height: 24px; border-radius: 50%; background: white; box-shadow: var(--shadow-sm); transition: transform 160ms; }
 .backup-toggle[aria-checked="true"]::before { background: var(--accent); }
 .backup-toggle[aria-checked="true"] span { transform: translateX(18px); }
 .backup-toggle:disabled { opacity: .55; cursor: default; }
-.backup-option .backup-small-status { margin: 12px 0 0; font-size: 12px; }
+.backup-option .backup-small-status { margin: 12px 0 0; font-size: 0.75rem; }
 .recovery-code-sheet.backup-privacy-sheet { place-items: end center; padding: 0; }
-.recovery-code-panel.backup-privacy-panel { border-radius: 28px 28px 0 0; padding-bottom: max(20px, env(safe-area-inset-bottom)); width: min(100%, 40rem); max-height: min(75dvh, 34rem); overflow-y: auto; }
-.backup-privacy-panel h2 { margin: 0 0 16px; font-size: 20px; }
-.backup-privacy-panel ul { margin: 0 0 16px; padding-left: 20px; display: grid; gap: 12px; font-size: 14px; line-height: 1.65; }
+.recovery-code-panel.backup-privacy-panel { border-radius: var(--radius-sheet) var(--radius-sheet) 0 0; padding-bottom: max(20px, env(safe-area-inset-bottom)); width: min(100%, 40rem); max-height: min(75dvh, 34rem); overflow-y: auto; }
+.backup-privacy-panel h2 { margin: 0 0 16px; font-size: 1.25rem; }
+.backup-privacy-panel ul { margin: 0 0 16px; padding-left: 20px; display: grid; gap: 12px; font-size: 0.875rem; line-height: 1.65; }
 .backup-privacy-panel > button { width: 100%; }
 .backup-code-page { width: 100%; }
 .backup-code-page form { display: grid; gap: 12px; width: 100%; }

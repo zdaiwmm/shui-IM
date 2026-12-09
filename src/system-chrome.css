@@ -26,6 +26,7 @@ html:has(#app :is(.space-invite-overlay,.avatar-source-overlay,.gallery-actions-
   --chrome-top-surface: color-mix(in srgb,var(--chrome-page-top) 65%,#141019);
   --chrome-bottom-surface: var(--surface-raised);
 }
+html:has(#app .space-invite-overlay) { --chrome-bottom-surface: var(--surface-overlay); }
 html:has(.image-viewer) { --chrome-top-surface: #141214; --chrome-bottom-surface: #141214; }
 html:has(.image-viewer[data-safe-viewer].video-viewer) { --chrome-top-surface: #000; --chrome-bottom-surface: #000; }
 html:has(.image-viewer .photo-details) { --chrome-bottom-surface: var(--surface-overlay); }

@@ -365,3 +365,135 @@ describe('safe, reader, call and idle-lock visual polish batch 3 contracts', () 
     checkRule(idle, '.auto-lock-options label', 'border-bottom: 1px solid var(--line-subtle)');
   });
 });
+
+describe('spaces, recovery, entry and desktop visual polish batch 4 contracts', () => {
+  const components = ['spaces', 'browser-access', 'backup', 'auth-recovery', 'recovery-experience',
+    'entry-experience', 'notifications', 'language-feedback', 'chat-tools', 'desktop', 'presence-circuit'];
+  const css = (file: string) => read(`src/${file}.css`);
+  const border = 'border: 1px solid var(--line-subtle)';
+  const divider = 'border-bottom: 1px solid var(--line-subtle)';
+  const overlay = 'background: var(--surface-overlay)';
+  const shadow = 'box-shadow: var(--shadow)';
+  const radius = 'border-radius: var(--radius-surface)';
+  const control = 'border-radius: var(--radius-control)';
+  const sheet = 'border-radius: var(--radius-sheet) var(--radius-sheet) 0 0';
+
+  function rules(file: string) {
+    const source = css(file).replace(/\/\*[\s\S]*?\*\//g, '');
+    return Array.from(source.matchAll(/([^{}]+)\{([^{}]*)\}/g), match => ({
+      selector: match[1]!.trim().replace(/\s+/g, ' '),
+      declarations: match[2]!.split(';').map(d => d.trim().replace(/:\s*/, ': ')),
+    }));
+  }
+
+  function check(file: string, selector: string, ...expected: string[]) {
+    const blocks = rules(file).filter(rule => rule.selector === selector).map(rule => rule.declarations);
+    expect(blocks, `${file}.css ${selector}`).toContainEqual(expect.arrayContaining(expected));
+  }
+
+  it('removes legacy materials and component-specific color overrides', () => {
+    for (const file of components) expect(css(file), file).not.toMatch(/--glass|--material-blur/);
+    for (const file of ['chat-tools', 'auth-recovery', 'recovery-experience']) expect(css(file), file).not.toContain('backdrop-filter');
+    expect(css('presence-circuit')).not.toContain('255');
+    expect(css('backup')).not.toContain('#0002');
+    for (const rule of rules('design-system').filter(rule => rule.selector.includes('.confirm-overlay'))) {
+      expect(rule.declarations.join(';')).not.toContain('#14101959');
+    }
+  });
+
+  it('themes the drawer and its controls while preserving the selected row layout', () => {
+    check('spaces', '.space-drawer-overlay,.space-modal-overlay,.space-context-overlay,.space-invite-overlay', 'background: var(--scrim)');
+    check('spaces', '.space-context-overlay', 'background: transparent');
+    check('spaces', '.space-drawer', border, 'border-radius: var(--radius-sheet)', overlay, shadow);
+    check('spaces', '.space-row.is-selected', 'min-height: 128px', 'padding: 8px 0 32px');
+    check('room-polish', '#app .is-space-list-page .space-row', 'padding: 16px');
+    for (const selector of ['.space-settings-entry', '.space-style-choice']) check('spaces', selector, border, radius);
+    check('spaces', '.space-list-heading', 'border-top: 1px solid var(--line-subtle)');
+    check('spaces', '.space-style-choice[aria-checked=true]', 'border-color: color-mix(in oklch,var(--accent) 45%,var(--line-subtle))');
+    for (const selector of ['.space-style-preview', '.chat-header > .spaces-entry']) {
+      check('spaces', selector, border, 'border-radius: var(--radius-pill)', 'background: var(--surface)', 'box-shadow: none');
+    }
+    check('spaces', '.space-radio', 'border: 1px solid var(--line-strong)');
+    check('spaces', '#space-name, #passkey-name', border, control);
+    check('spaces', '.passkey-name-field input', control);
+    check('spaces', '.passkey-purpose', 'border-block: 1px solid var(--line-subtle)');
+  });
+
+  it('keeps space dialogs, menus and the invitation sheet in sync with app and browser chrome', () => {
+    for (const selector of ['.space-name-dialog', '.space-context-menu']) check('spaces', selector, border, radius, overlay, shadow);
+    check('spaces', '.space-invite-sheet', border, 'border-bottom: 0', sheet, overlay, shadow);
+    check('design-system', '#app :is(.space-invite-sheet, .message-info-panel, .password-operation-sheet .password-form)',
+      sheet, 'padding-inline: 20px', overlay, shadow);
+    check('design-system', '#app .space-context-menu, #app .gallery-actions-menu', radius);
+    check('design-system', '#app .space-context-menu', overlay, 'border-color: var(--line-subtle)', shadow);
+    check('system-chrome', 'html:has(#app .space-invite-overlay)', '--chrome-bottom-surface: var(--surface-overlay)');
+  });
+
+  it('themes the recovery credential, scope, tips and confirmation dialog', () => {
+    check('auth-recovery', '.recovery-code-panel', border, overlay, shadow);
+    check('recovery-experience', '.recovery-scope-option', border, radius, 'background: var(--surface)');
+    check('recovery-experience', '.recovery-scope-option:has(input:checked)',
+      'border-color: color-mix(in oklch, var(--accent) 34%, var(--line-subtle))',
+      'background-color: color-mix(in oklch, var(--accent-soft) 42%, var(--surface))');
+    check('recovery-experience', '.chat-header .icon-button.recovery-shield.needs-preparation, .recovery-shield.needs-preparation',
+      'border-color: color-mix(in oklch, var(--danger) 38%, var(--line-subtle))');
+    check('recovery-experience', '.recovery-menu-tip', border, control, overlay, shadow);
+    check('recovery-experience', '.confirm-dialog', border, radius, overlay, shadow);
+    check('recovery-experience', '.confirm-overlay', 'background: var(--scrim)');
+    check('design-system', '#app .confirm-overlay:not(.password-page)', 'background: var(--scrim)');
+  });
+
+  it('aligns backup settings, inputs and privacy sheet with the theme', () => {
+    for (const selector of ['.backup-settings-group', '.backup-option']) check('backup', selector, border, radius);
+    check('backup', '.backup-setting + .backup-setting', 'border-top: 1px solid var(--line-subtle)');
+    check('backup', '.backup-page input', control);
+    check('backup', '.local-recovery-code', border, control);
+    check('backup', '.history-restore-counts > div', divider);
+    check('backup', '.backup-toggle span', 'box-shadow: var(--shadow-sm)');
+    check('backup', '.recovery-code-panel.backup-privacy-panel', sheet);
+    check('design-system', '#app .recovery-code-panel.backup-privacy-panel', sheet);
+  });
+
+  it('themes the duration sheet, notification settings and fault notice', () => {
+    check('entry-experience', '#app .auto-lock-duration-panel', sheet, overlay, shadow);
+    check('entry-experience', '.entry-recovery-space', control);
+    check('entry-experience', '#app .privacy-settings-page h1', 'font-size: 1.625rem');
+    check('notifications', '.notification-capability', border, radius, 'background: var(--surface-raised)');
+    for (const selector of ['.notification-row', '.notification-copy-entry']) check('notifications', selector, divider);
+    check('notifications', '.notification-copy-text', 'font-size: 4.05797101cqw', 'line-height: 4.92753623cqw');
+    check('language-feedback', '.fault-notice', border, control, overlay, shadow, 'font: 0.875rem/1.4 var(--font-ui)');
+  });
+
+  it('preserves composer styling and themes desktop dividers and idle presence', () => {
+    check('chat-tools', '.chat-tools > button > span', border, radius, 'background: var(--surface-raised)', 'box-shadow: none');
+    check('chat-tools', '.chat-tools > button:is(:hover, :focus, :focus-visible, :active) > span', 'border-color: var(--line-subtle)');
+    check('chat-tools', '.chat-tools > button:active:not(:disabled) > span', 'background-color: var(--surface)');
+    check('chat-tools', '#open-chat-tools', 'border-color: var(--line-subtle)');
+    check('composer-panels', '#app .chat-tools > button > span', 'background: var(--composer-tool-surface)');
+    const workspace = "#app[data-desktop-workspace='true']";
+    check('desktop', workspace + ' > .desktop-sidebar', 'border-right: 1px solid var(--line-subtle)');
+    check('desktop', '.desktop-sidebar .space-row', control);
+    check('desktop', workspace + ' .composer > .meme-panel', divider, radius);
+    check('desktop', workspace + ' .chat-header', divider);
+    check('presence-circuit', '.presence-circuit', '--circuit-idle: oklch(72% .006 280)');
+    check('presence-circuit', ':root[data-color-scheme="dark"] .presence-circuit', '--circuit-idle: oklch(74% .006 280)');
+  });
+
+  it('limits pixel font sizes to the specified 16px form controls, including font shorthands', () => {
+    const fixedInputs: Record<string, string[]> = {
+      spaces: ['#space-name, #passkey-name', '.passkey-name-field input'],
+      'browser-access': [],
+      backup: ['.history-restore-input textarea'],
+      'entry-experience': ['.chamber-import-grid input', '.chamber-mnemonic-check input, #chamber-history-scope'],
+      notifications: ['.notification-copy-field input, .notification-copy-field textarea'],
+      'language-feedback': ['.feedback-form input,.feedback-form textarea'],
+      desktop: [],
+    };
+    for (const [file, selectors] of Object.entries(fixedInputs)) {
+      const actual = rules(file).flatMap(({ selector, declarations }) =>
+        declarations.filter(d => /^font(?:-size)?:.*[\d.]px\b/.test(d)).map(d => [selector, d]));
+      const declaration = file === 'backup' ? 'font: 16px/1.5 var(--font-mono)' : 'font-size: 16px';
+      expect(actual, file).toEqual(selectors.map(selector => [selector, declaration]));
+    }
+  });
+});

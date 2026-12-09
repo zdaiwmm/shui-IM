@@ -9,13 +9,9 @@
   align-items: center;
   min-height: 48px;
   padding: 0 16px;
-  border: 1px solid var(--glass-border);
-  border-radius: 16px;
-  background: var(--glass-control);
-  background-image: var(--glass-sheen);
-  box-shadow: var(--glass-shadow);
-  -webkit-backdrop-filter: var(--material-blur);
-  backdrop-filter: var(--material-blur);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-surface);
+  background: var(--surface);
   gap: 12px;
   cursor: pointer;
   transition: border-color 120ms var(--motion-out), background-color 120ms var(--motion-out);
@@ -23,7 +19,7 @@
 .recovery-scope-option > span:first-of-type { flex: 1; }
 .recovery-scope-option .scope-check { opacity: 0; color: var(--accent); font-weight: 700; }
 .recovery-scope-option:has(input:checked) .scope-check { opacity: 1; }
-.recovery-scope-option:has(input:checked) { border-color: color-mix(in oklch, var(--accent) 34%, var(--glass-border)); background-color: color-mix(in oklch, var(--accent-soft) 42%, var(--glass-control)); }
+.recovery-scope-option:has(input:checked) { border-color: color-mix(in oklch, var(--accent) 34%, var(--line-subtle)); background-color: color-mix(in oklch, var(--accent-soft) 42%, var(--surface)); }
 .recovery-scope-option input { width: 22px; height: 22px; margin: 0; accent-color: var(--accent); flex: none; }
 .joint-progress button, .backup-content > button { min-height: 48px; }
 .joint-progress p { overflow-wrap: anywhere; }
@@ -32,9 +28,7 @@
   color: var(--danger);
   background: color-mix(in oklch, var(--danger) 22%, var(--danger-soft));
   background-image: none;
-  border-color: color-mix(in oklch, var(--danger) 38%, var(--glass-border));
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
+  border-color: color-mix(in oklch, var(--danger) 38%, var(--line-subtle));
   box-shadow: none;
   transform: none;
   animation: recovery-breathe 2.8s ease-in-out infinite;
@@ -53,11 +47,10 @@
   width: max-content;
   max-width: min(220px, calc(100vw - 32px));
   padding: 10px 12px;
-  border: 1px solid var(--glass-border);
-  border-radius: 14px;
-  background: var(--glass-panel);
-  background-image: var(--glass-sheen);
-  box-shadow: var(--glass-shadow);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-control);
+  background: var(--surface-overlay);
+  box-shadow: var(--shadow);
   color: var(--ink);
   font-size: 0.82rem;
   line-height: 1.45;
@@ -417,7 +410,7 @@
   line-height: 1.7;
 }
 .recovery-flow-list li + li { margin-top: 4px; }
-.confirm-overlay { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom)); background: color-mix(in oklch, var(--ink) 28%, transparent); backdrop-filter: none; }
+.confirm-overlay { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom)); background: var(--scrim); }
 #disable-cover-dialog { z-index: 224; }
 .confirm-dialog {
   display: grid;
@@ -426,13 +419,10 @@
   max-height: 90dvh;
   overflow: auto;
   padding: 28px;
-  border: 1px solid var(--glass-border);
-  border-radius: 24px;
-  background: var(--glass-panel);
-  background-image: var(--glass-sheen);
-  box-shadow: var(--glass-shadow);
-  -webkit-backdrop-filter: var(--material-blur-strong);
-  backdrop-filter: var(--material-blur-strong);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-surface);
+  background: var(--surface-overlay);
+  box-shadow: var(--shadow);
 }
 .confirm-dialog h2, .confirm-dialog p { margin: 0; }
 .confirm-dialog p { color: var(--ink-muted); line-height: 1.7; }
@@ -685,5 +675,5 @@
   .recovery-scope-option { transition: none; }
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
-  .recovery-scope-option, .confirm-dialog { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--paper-pure); background-image: none; }
+  .recovery-scope-option, .confirm-dialog { background: var(--paper-pure); background-image: none; }
 }
