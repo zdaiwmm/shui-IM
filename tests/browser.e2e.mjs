@@ -1111,11 +1111,13 @@ try {
   await creator.locator('.gallery-file').filter({ hasText: documentFile.name }).waitFor({ timeout: 15_000 });
   invariant(await creator.locator('.gallery-file').filter({ hasText: documentFile.name }).count() === 1, 'Chat document was not automatically stored in the creator Safe');
   await creator.locator('#gallery-tab-images').click();
-  invariant(!await creator.locator('#gallery-image-input').getAttribute('accept'), 'Gallery picker still filters out documents');
-  const galleryDocumentInput = await creator.locator('#gallery-image-input').elementHandle();
-  invariant(galleryDocumentInput, 'Gallery document input is missing');
-  await beginSyntheticFilePicker(galleryDocumentInput);
-  await galleryDocumentInput.setInputFiles({ ...documentFile, name: '仅相册保存.pdf' });
+  await creator.locator('#open-gallery-image-picker').click();
+  const [galleryDocumentPicker] = await Promise.all([
+    creator.waitForEvent('filechooser'),
+    creator.getByRole('menuitem', { name: '文件', exact: true }).click(),
+  ]);
+  invariant(!await galleryDocumentPicker.element().getAttribute('accept'), 'Gallery file picker filters out documents');
+  await galleryDocumentPicker.setFiles({ ...documentFile, name: '仅相册保存.pdf' });
   await creator.locator('.gallery-file').filter({ hasText: '仅相册保存.pdf' }).waitFor({ timeout: 15_000 });
   invariant(await creator.locator('#gallery-tab-files').getAttribute('aria-selected') === 'true', 'Document upload did not reveal its file result');
   invariant(await creator.locator('.gallery-tile:visible').count() === 0, 'The files tab contains image tiles');

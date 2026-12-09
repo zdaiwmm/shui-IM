@@ -17804,7 +17804,6 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
       if (!this.isRuntimeActive(epoch, session) || !grid.isConnected || this.imageBatchUploading) return;
       cancelSwitch?.();
       tabs.dataset.activeTab = next;
-      if (!favorites) this.galleryGlassTabs?.update(next);
       if (favorites) for (const kind of ['images', 'files'] as const) {
         const button = tabs.querySelector<HTMLButtonElement>(`#gallery-tab-${kind}`)!;
         button.setAttribute('aria-selected', String(kind === next));
@@ -17817,7 +17816,10 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
         this.renderGallery(next);
         this.root.querySelector<HTMLButtonElement>(`#gallery-tab-${next}`)?.focus({ preventScroll: true });
       };
-      if (matchMedia('(prefers-reduced-motion: reduce)').matches) finish();
+      // The Safe's native chooser belongs to its mounted toolbar. Commit the new
+      // panel in this activation, before the user can open a chooser on the old one.
+      // The retained GlassTabs lens animates independently of panel replacement.
+      if (!favorites || matchMedia('(prefers-reduced-motion: reduce)').matches) finish();
       else {
         switchAnimation = retargetMotion(grid, switchAnimation, { opacity: 1 }, { opacity: .35 }, 120);
         cancelSwitch = afterMotion(grid, finish, 200);

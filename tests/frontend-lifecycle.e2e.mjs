@@ -887,11 +887,14 @@ try {
   assert.equal(await page.locator('.gallery-tile[data-revealed="true"]').count(), 62, 'Loading older safe images did not inherit the visit-wide reveal state');
   results.gallerySpacing = await page.evaluate(() => {
     const grid = document.querySelector('.gallery-grid'); grid.scrollTop = grid.scrollHeight;
-    const tile = [...grid.querySelectorAll('.gallery-tile')].at(-1).getBoundingClientRect();
+    const [first, second] = [...grid.querySelectorAll('.gallery-tile')].slice(-2).map(tile => tile.getBoundingClientRect());
     const label = grid.querySelector('.gallery-scan-status').getBoundingClientRect();
-    const gap = label.top - tile.bottom;
-    if (gap < 35 || Math.abs(tile.width - tile.height) > 1) throw Error(`Gallery compressed rows into the footer: gap=${gap}`);
-    return { gap, squareTiles: true };
+    const gap = label.top - second.bottom;
+    if (gap < 35) throw Error(`Gallery compressed the last row into the footer: gap=${gap}`);
+    // This day contains 62 images: the mosaic ends with two equal landscape tiles on one row.
+    if (Math.abs(first.y - second.y) > 1 || Math.abs(first.width - second.width) > 1
+      || Math.abs(second.height - second.width / 1.6) > 1) throw Error('The final gallery pair lost its row or aspect ratio');
+    return { gap, finalRow: 'pair' };
   });
   if (visualQaDirectory) await page.screenshot({ path: path.join(visualQaDirectory, 'gallery-bottom-spacing.png') });
 
