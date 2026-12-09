@@ -4,6 +4,20 @@
 
 跨设备操作见[GitHub 双站发布与独立回读](docs/requirements/2026-11-09-cross-device-release/README.md)。
 
+## 主站视觉精修与链接视频修复已切换，备份健康待恢复（2026-12-09）
+
+<a id="release-main-visual-polish-20261209"></a>
+
+本次用户确认只发布 `production`（`ai.shui.click`）的应用提交 `931a526a7ee90c8d71fb7b2f60001cf2705ce4c8`（版本 `2026.12.09.1`），从前版 `3d540b3b196e4d664e021bb203c0bae219cd0b03`（`2026.12.08.2`）升级。本批纳入链接视频修复 [PR #578](https://github.com/zdaiwmm/shui-IM/pull/578)、版本号准备 [PR #581](https://github.com/zdaiwmm/shui-IM/pull/581) 与主应用四批次视觉精修（[PR #579](https://github.com/zdaiwmm/shui-IM/pull/579) · [PR #582](https://github.com/zdaiwmm/shui-IM/pull/582) · [PR #583](https://github.com/zdaiwmm/shui-IM/pull/583) · [PR #584](https://github.com/zdaiwmm/shui-IM/pull/584)），以及其间合入的发布工具与 12 月 8 日对账提交（#575、#576、#577）。后台页面与家庭站均不在本次发布范围。
+
+[精确 main 全量 CI 第 1 轮](https://github.com/zdaiwmm/shui-IM/actions/runs/48259575813/attempts/1)（`Full application verification`）全部通过。发布使用同轮 `linux/amd64` 产物 `16262167728`，归档 `195492984` 字节、SHA-256 `d3e3d4f745850793ad8ac313f10afac8f20d479a789e9554a83707a1445c29aa`，镜像 `sha256:f0e65df2b2262a2d0a7a1445e690ec081e70ba0ee1460947f9f94f11c10a3bc2`。
+
+本机 `deploy:doctor` 在主站直连 SSH TCP/22 超时。经用户授权放行 `production` 环境后，固定受保护云端入口仅执行一次切换，批次 `20261209T103416Z`，北京时间 **18:40:26** 取得精确 `DEPLOY_VERIFIED`。[云端发布回执](https://github.com/zdaiwmm/shui-IM/actions/runs/48262010562)
+
+[独立云端回读](https://github.com/zdaiwmm/shui-IM/actions/runs/48283625237)确认线上提交为 `931a526a7ee90c8d71fb7b2f60001cf2705ce4c8`、版本目录 `/opt/quiet-room/git-releases/20261209T103416Z-931a526a7ee9`、维护门 `absent`、应用与 TURN 容器运行中、应用健康 `healthy`，且应用与备份容器镜像均匹配 `sha256:f0e65df2b2262a2d0a7a1445e690ec081e70ba0ee1460947f9f94f11c10a3bc2`。备份容器运行中，经 13 次探针轮询后由 `starting` 变为 `unhealthy`，北京时间 **18:45:27** 止于 `backup-readiness`（耗时 227506 ms）。另行从公网核对 `/release.json` 返回 HTTP 200、`Cache-Control: no-cache` 与 `{"id":"2026.12.09.1"}`，`/api/health` 返回 `{"ok":true,"database":true,"storage":true}`，首页返回 HTTP 200，新建 `wss://ai.shui.click/ws` 握手及正常关闭均通过。
+
+当前状态为 `READBACK_REQUIRED`（沿用 12 月 3 日、12 月 8 日既有备份探针 `unhealthy` 阻塞，切换前同日独立回读 [Run 48255853144](https://github.com/zdaiwmm/shui-IM/actions/runs/48255853144) 亦确认该状态）。待恢复备份通路并取得新鲜落盘校验回执后，仅对同一提交续跑只读回读，不重复切换。物理 iPhone / iOS 27 / Safari 真机验收待完成，家庭站未发布。
+
 ## 主站 12 月审计整改发布（2026-12-08）
 
 <a id="release-main-audit-20261208"></a>
