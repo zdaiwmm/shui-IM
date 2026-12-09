@@ -1,4 +1,4 @@
-/* Voice recording follows the composer's system theme and glass treatment. */
+/* Voice recording follows the composer's theme surfaces. */
 #composer > [hidden], .voice-recorder[hidden], .voice-recorder [hidden] { display: none !important; }
 .voice-record-button {
   flex: 0 0 44px;
@@ -32,12 +32,10 @@
   align-items: center;
   gap: 12px;
   padding: 0 96px 0 16px;
-  border: 1px solid var(--glass-border);
+  border: 1px solid var(--line-subtle);
   border-radius: 28px;
-  background: var(--glass-sheen), var(--glass-panel);
-  box-shadow: var(--glass-shadow);
-  -webkit-backdrop-filter: var(--glass-filter);
-  backdrop-filter: var(--glass-filter);
+  background: var(--surface-overlay);
+  box-shadow: var(--shadow-sm);
 }
 .voice-recording-info { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
 .voice-recording-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--danger); }
@@ -103,7 +101,7 @@
   border-radius: 50%;
   background: var(--outgoing);
   color: var(--on-accent);
-  box-shadow: inset 0 1px 1px oklch(99% .004 255 / .2), 0 5px 20px oklch(34% .1 255 / .16);
+  box-shadow: 0 6px 18px color-mix(in oklch, var(--action-surface) 38%, transparent);
   z-index: 2;
 }
 .voice-hold-orb {
@@ -114,7 +112,7 @@
 .voice-recorder[data-hold-action="cancel"] :is(.voice-hold-orb, .voice-cancel-orb) {
   border-color: color-mix(in oklch, var(--on-accent) 28%, var(--danger));
   background: var(--danger);
-  box-shadow: inset 0 1px 1px oklch(99% .004 255 / .2), 0 5px 22px color-mix(in oklch, var(--danger) 26%, transparent);
+  box-shadow: 0 6px 18px color-mix(in oklch, var(--danger-fill) 38%, transparent);
 }
 .voice-hold-orb::before { content: ''; position: absolute; inset: -5px; border: 1px solid color-mix(in oklch, var(--accent) 24%, transparent); border-radius: 50%; opacity: .5; }
 .voice-hold-orb svg, .voice-cancel-orb svg { width: 35px; height: 35px; }
@@ -125,11 +123,9 @@
   right: 24px;
   bottom: 108px;
   color: var(--ink);
-  border: 1px solid var(--glass-border);
-  background: var(--glass-sheen), var(--glass-panel);
-  box-shadow: var(--glass-shadow);
-  -webkit-backdrop-filter: var(--glass-filter);
-  backdrop-filter: var(--glass-filter);
+  border: 1px solid var(--line-subtle);
+  background: var(--surface-overlay);
+  box-shadow: var(--shadow-sm);
   z-index: 3;
   animation: voice-guide-in 200ms var(--motion-out) both;
 }
@@ -145,15 +141,15 @@
 .voice-recording-wave i { opacity: .4; }
 .voice-recording-wave i.is-played { opacity: 1; }
 .voice-preview { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 4px; width: 100%; height: 44px; padding: 0; background: transparent; color: var(--on-accent); border: 0; border-radius: 22px; z-index: 1; cursor: pointer; }
-.voice-preview::before { content: ''; position: absolute; width: 76px; height: 30px; border-radius: 16px; background: oklch(25% .045 255 / .7); z-index: -1; }
+.voice-preview::before { content: ''; position: absolute; width: 76px; height: 30px; border-radius: 16px; background: var(--action-surface); z-index: -1; }
 .voice-preview-icon { display: flex; }
 .voice-preview svg { width: 19px; height: 19px; }
 .voice-preview-time { font-size: .8125rem; }
-.voice-discard { position: absolute; left: 0; bottom: 0; width: 48px; height: 48px; color: var(--ink); background: var(--glass-sheen), var(--glass-panel); border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow); -webkit-backdrop-filter: var(--glass-filter); backdrop-filter: var(--glass-filter); }
+.voice-discard { position: absolute; left: 0; bottom: 0; width: 48px; height: 48px; color: var(--ink); background: var(--surface-overlay); border: 1px solid var(--line-subtle); box-shadow: var(--shadow-sm); }
 .voice-recorder:is([data-state="paused"], [data-state="processing"], [data-state="sending"]) .voice-send { right: 2px; bottom: 2px; width: 44px; height: 44px; padding: 10px; box-shadow: none; }
 .voice-recorder:is([data-state="paused"], [data-state="processing"], [data-state="sending"]) .voice-send svg { width: 25px; height: 25px; }
 .voice-recorder:is([data-state="paused"], [data-state="processing"], [data-state="sending"]) .voice-toggle { right: 0; bottom: 64px; }
-.voice-recording-hint { position: absolute; right: 104px; bottom: 56px; max-width: calc(100% - 104px); margin: 0; padding: 8px 12px; border: 1px solid var(--glass-border); border-radius: 14px; background: var(--surface-raised); color: var(--ink-muted); font-size: .75rem; line-height: 1.5; box-shadow: var(--glass-shadow); }
+.voice-recording-hint { position: absolute; right: 104px; bottom: 56px; max-width: calc(100% - 104px); margin: 0; padding: 8px 12px; border: 1px solid var(--line-subtle); border-radius: 14px; background: var(--surface-overlay); color: var(--ink-muted); font-size: .75rem; line-height: 1.5; box-shadow: var(--shadow-sm); }
 .voice-recording-hint:empty { display: none; }
 .voice-recorder:is([data-state="paused"], [data-state="processing"], [data-state="sending"]) .voice-recording-hint { right: 60px; max-width: calc(100% - 60px); }
 .voice-recorder[data-submitting="true"] .voice-recording-bar { left: 0; padding: 0 16px; justify-content: center; }
@@ -177,7 +173,7 @@
   .voice-recorder *, .voice-recorder[data-state="recording"] :is(.voice-send, .voice-recording-dot) { animation: none; }
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  .voice-recording-bar, .voice-cancel-bar, .voice-discard, .voice-toggle { background: var(--surface-raised); -webkit-backdrop-filter: none; backdrop-filter: none; border-color: var(--line-strong); }
+  #app .voice-recorder :is(.voice-recording-bar, .voice-cancel-bar, .voice-discard, .voice-toggle) { background: var(--surface-raised); border-color: var(--line-strong); }
 }
 .message-bubble.voice-bubble, .voice-player { --voice-max-width: max(220px, calc(6.1875rem + 59px)); }
 .message-bubble.voice-bubble { min-width: 0; width: max-content; max-width: min(100%, var(--voice-max-width)); padding: 0; }
@@ -242,15 +238,15 @@
 .composer-row > .voice-recorder { position: absolute; inset: auto 0 0; height: 46px; z-index: 10; }
 .composer-row > .voice-retiring { pointer-events: none; }
 .voice-recorder:not([data-fullscreen="true"]) .voice-recording-bar { inset: 0; height: 46px; padding-left: 14px; padding-right: 76px; gap: 8px; animation: voice-guide-in 180ms var(--motion-out); }
-.voice-recorder:not([data-fullscreen="true"]) .voice-recording-time { font-size: 13px; }
+.voice-recorder:not([data-fullscreen="true"]) .voice-recording-time { font-size: 0.8125rem; }
 .voice-recorder:not([data-fullscreen="true"]) .voice-recording-info { gap: 8px; }
-.voice-recorder:not([data-fullscreen="true"]) .voice-slide-hint { right: 92px; width: auto; font-size: 12px; opacity: calc(1 - var(--voice-cancel-progress)); transform: translateX(calc(var(--voice-drag-x) * .45)); }
+.voice-recorder:not([data-fullscreen="true"]) .voice-slide-hint { right: 92px; width: auto; font-size: 0.75rem; opacity: calc(1 - var(--voice-cancel-progress)); transform: translateX(calc(var(--voice-drag-x) * .45)); }
 .voice-recorder:not([data-fullscreen="true"]) :is(.voice-hold-orb,.voice-cancel-orb,.voice-send) { width: 88px; height: 88px; right: -12px; bottom: -8px; background: var(--accent); }
 .voice-recorder:not([data-fullscreen="true"]) .voice-hold-orb { transform: translate3d(var(--voice-drag-x), var(--voice-drag-y), 0) scale(calc(1 + var(--voice-cancel-progress) * .25)); }
 .voice-recorder:not([data-fullscreen="true"]) .voice-hold-orb::before { display: none; }
 .voice-recorder:not([data-fullscreen="true"]) .voice-hold-orb svg { width: 29px; height: 29px; }
 .voice-recorder:not([data-fullscreen="true"]) .voice-toggle { right: 10px; bottom: 88px; width: 44px; height: 44px; }
-.voice-lock-guide { position: absolute; right: 12px; bottom: 162px; width: 40px; height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border-radius: 24px; background: var(--glass-panel); border: 1px solid var(--glass-border); backdrop-filter: var(--glass-filter); transform: translateY(calc(var(--voice-lock-progress) * 12px)); animation: voice-guide-in 220ms var(--motion-out); pointer-events: none; }
+.voice-lock-guide { position: absolute; right: 12px; bottom: 162px; width: 40px; height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border-radius: 24px; background: var(--surface-overlay); border: 1px solid var(--line-subtle); box-shadow: var(--shadow-sm); transform: translateY(calc(var(--voice-lock-progress) * 12px)); animation: voice-guide-in 220ms var(--motion-out); pointer-events: none; }
 .voice-lock-guide svg { width: 20px; height: 20px; }
 .voice-lock-guide svg:last-child { width: 16px; height: 16px; opacity: calc(1 - var(--voice-lock-progress)); }
 .voice-recorder:not([data-fullscreen="true"]):is([data-state="paused"], [data-state="processing"], [data-state="sending"]) .voice-recording-bar { left: 52px; padding: 1px 46px 1px 1px; }
@@ -266,7 +262,7 @@
 }
 
 /* Two independently draggable, keyboard-accessible trim boundaries. */
-.voice-draft-timeline { overflow:visible; background:var(--accent-soft); color:var(--accent); }
+.voice-draft-timeline { overflow:visible; box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--accent) 22%, transparent); background:var(--accent-soft); color:var(--accent); }
 .voice-trim-selection { position:absolute; top:7px; bottom:7px; left:calc(100% * var(--trim-start,0)); right:calc(100% * (1 - var(--trim-end,1))); border-radius:6px; background:color-mix(in srgb,var(--accent) 12%,transparent); pointer-events:none; }
 .voice-recorder .voice-trim-handle { position:absolute; top:0; width:44px; height:44px; padding:0; margin:0; border:0; background:transparent; color:var(--accent); z-index:3; touch-action:none; transform:translateX(-50%); }
 .voice-trim-handle::after { content:''; display:block; width:4px; height:28px; margin:auto; border-radius:2px; background:currentColor; }
@@ -278,7 +274,6 @@
 .voice-recorder .voice-preview { inset:0 auto 0 0; width:64px; transform:none; color:var(--accent); }
 .voice-recorder .voice-preview::before { display:none; }
 .voice-trim-track { position:absolute; inset:0 44px 0 108px; }
-.voice-preview::before { background:var(--action-surface); }
 .voice-discard svg { stroke-width:1.8; }
 
 .voice-draft-timeline .voice-recording-wave { left:0; right:0; }

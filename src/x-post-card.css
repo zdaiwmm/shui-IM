@@ -25,7 +25,7 @@
   max-block-size: 200px;
   object-fit: cover;
   margin-block-end: 8px;
-  border-radius: 10px;
+  border-radius: var(--radius-control);
 }
 #app .message-bubble > .x-post-after-send { margin: 4px 0 0; color: var(--ink-muted); font-size: .8125rem; }
 #app .outgoing .x-post-after-send { color: inherit; }
@@ -47,7 +47,7 @@
   overscroll-behavior-x: contain;
   scroll-snap-type: x mandatory;
   scrollbar-width: none;
-  border-radius: 10px;
+  border-radius: var(--radius-control);
 }
 #app .x-post-media:has(> .x-post-edge) .x-post-track { min-height: 136px; }
 #app .x-post-track::-webkit-scrollbar { display: none; }
@@ -91,7 +91,9 @@
   left: 50%;
   transform: translate(-50%, -50%);
   border-radius: 50%;
-  background: rgb(23 20 25 / 80%);
+  background: oklch(16% .01 280 / .78);
+  border: 1px solid oklch(100% 0 0 / .22);
+  box-shadow: 0 4px 14px oklch(0% 0 0 / .32);
 }
 #app .x-post-play svg { width: 18px; height: 18px; fill: currentColor; }
 #app .x-post-play[data-state=loading] svg { display: none; }
@@ -107,6 +109,17 @@
 @keyframes x-post-loading { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: reduce) {
   #app .x-post-play[data-state=loading]::after { animation: none; }
+}
+#app :is(.x-post-fullscreen, .youtube-stop, .x-post-edge) { isolation: isolate; }
+#app :is(.x-post-fullscreen, .youtube-stop, .x-post-edge)::before {
+  content: '';
+  position: absolute;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: oklch(16% .01 280 / .66);
+  z-index: -1;
+  pointer-events: none;
 }
 #app .x-post-fullscreen { top: 0; right: 0; }
 #app .youtube-stop { top: 0; left: 0; }
@@ -141,8 +154,11 @@
   color: #fff;
   font-size: .6875rem;
   font-variant-numeric: tabular-nums;
-  line-height: 1.2;
-  text-shadow: 0 1px 2px #000, 0 0 2px #000, 0 0 4px #000;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: oklch(16% .01 280 / .74);
+  line-height: 1.25;
+  text-shadow: none;
   pointer-events: none;
 }
 #app .x-post-page { top: 7px; left: 8px; }
@@ -156,6 +172,7 @@
 #app .x-post-card :is(a, button, input, video, .x-post-track):focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 
 @media (forced-colors: active) {
+  #app :is(.x-post-fullscreen, .youtube-stop, .x-post-edge)::before { display: none; }
   #app .x-post-page, #app .x-post-duration { background: Canvas; color: CanvasText; }
   #app .x-post-play, #app .x-post-fullscreen, #app .x-post-edge, #app .x-post-control, #app .youtube-stop { background: ButtonFace; color: ButtonText; }
 }

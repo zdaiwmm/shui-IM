@@ -168,8 +168,8 @@ try{
         `An ultra-wide clip keeps navigation clear of both sets of playback controls: ${JSON.stringify(wideClip)}`);
       assert.ok(await xCard.locator('.x-post-page').evaluate(node => {
         const style = getComputedStyle(node);
-        return style.position === 'absolute' && style.backgroundColor === 'rgba(0, 0, 0, 0)';
-      }), 'Pagination is a bare overlay inside the cover');
+        return style.position === 'absolute' && style.backgroundColor !== 'rgba(0, 0, 0, 0)' && parseFloat(style.borderTopLeftRadius) >= 99;
+      }), 'Pagination uses a compact translucent pill overlay inside the cover');
       await xCard.getByRole('button', { name: '查看全文' }).click();
       await xCard.getByText('这是展开之后呈现的正文段落。', { exact: false }).waitFor();
       assert.equal(await peer.getByRole('dialog').count(), 0, 'Full text stays within the bubble');
