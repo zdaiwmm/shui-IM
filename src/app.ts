@@ -17301,9 +17301,9 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
       const [sources, sends] = await Promise.all([
         listPendingLinkDownloads(session, signal), listPendingLinkSends(session, signal),
       ]);
-      if (chatVisible() && (sources.length || sends.length)) this.openVideoDownloads(undefined, true);
+      if ((sources.length || sends.length) && chatVisible()) this.openVideoDownloads(undefined, true);
     })().catch(cause => {
-      if (chatVisible() && !(cause instanceof DOMException && cause.name === 'AbortError')) {
+      if (!(cause instanceof DOMException && cause.name === 'AbortError') && chatVisible()) {
         this.operationalError(cause, uiLiteral('链接视频恢复失败，请重试'));
       }
     }).finally(() => { if (this.linkVideoRecovery === owner) this.linkVideoRecovery = undefined; });
