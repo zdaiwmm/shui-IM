@@ -7,7 +7,7 @@
   grid-template-rows: minmax(0, 1fr);
   justify-items: center;
   padding-block-start: max(16px, calc(env(safe-area-inset-top) + 8px));
-  background: #14101959;
+  background: var(--scrim);
   color: var(--ink);
   box-sizing: border-box;
   overscroll-behavior: none;
@@ -26,11 +26,13 @@ html:not(.privacy-obscured):has(#app > .x-article-reader) {
   inline-size: min(100%, 740px);
   min-block-size: 0;
   overflow: hidden;
-  border-radius: 24px 24px 0 0;
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+  box-shadow: var(--shadow);
   background: var(--paper);
 }
 
 .x-article-reader-header {
+  background: var(--surface-raised);
   display: grid;
   grid-template-columns: 44px minmax(0, 1fr) 44px;
   gap: 10px;
@@ -114,7 +116,7 @@ html:not(.privacy-obscured):has(#app > .x-article-reader) {
 
 @media (min-width: 760px) {
   #app > .x-article-reader { padding-block: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-bottom)); }
-  .x-article-reader-panel { border-radius: 24px; }
+  .x-article-reader-panel { border-radius: var(--radius-sheet); }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -39,7 +39,7 @@
 /* Shared P1 navigation and actions, including the nested collection browser. */
 #app .meme-back svg { width:22px; height:22px; stroke-width:1.8; }
 #app .meme-back { display:grid; place-items:center; padding:0; }
-#app .meme-pack-add { min-height:44px; border:0; border-radius:12px; padding:8px 12px; font-size:14px; font-weight:600; background:var(--action-surface); color:var(--action-ink) !important; box-shadow:none; }
+#app .meme-pack-add { min-height:44px; border:0; border-radius:12px; padding:8px 12px; font-size:0.875rem; font-weight:600; background:var(--action-surface); color:var(--action-ink) !important; box-shadow:none; }
 #app .meme-pack-add[data-danger='true'] { background:transparent; color:var(--danger) !important; }
 #app .meme-pack-add:disabled { background:var(--surface); color:var(--ink-muted) !important; }
 #app .composer-send svg,
