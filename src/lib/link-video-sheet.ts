@@ -439,7 +439,8 @@ export function openLinkVideoSheet(opts: Options) {
     if (!canSend()) return;
     const source = (await listPendingLinkDownloads(session, signal)).find(plan => plan.clip.key === item.key);
     return runBatch([{id: source?.id ?? item.id, taskId: source?.taskId, clip: source?.clip,
-      name: item.name, duration: item.duration, share: true, original: item, reply: null}]);
+      name: item.name, duration: item.duration, share: true, original: item,
+      reply: opts.originSurface === 'chat' ? (opts.captureReplyTarget?.() ?? null) : null}]);
   }
   function sendButton(item: SavedLinkVideo, primary = false) {
     const send = button(uiLiteral('发送至聊天'), () => void manage(() => sendFromLibrary(item)), primary ? 'primary-button' : 'secondary-button');

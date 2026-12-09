@@ -17364,7 +17364,7 @@ ${this.returnSpaceId ? uiLiteral('<button class="text-button" id="entry-return">
       startMode: mode,
       canSendToChat,
       onLibraryChanged: () => { libraryChanged = true; if (!this.videoDownloads) refreshLibrary(); },
-      originSurface: start ? 'gallery' : 'chat',
+      originSurface: this.activeSurface === 'chat' ? 'chat' : 'gallery',
       navigateToChat: () => { if (active() && !this.root.querySelector('.chat-shell')) this.renderChat(); },
       navigateToGallery: () => {
         if (active() && session.vault.role === 'creator' && !this.root.querySelector('.gallery-shell[data-gallery-mode="safe"]')) {
