@@ -4,6 +4,18 @@
 
 跨设备操作见[GitHub 双站发布与独立回读](docs/requirements/2026-11-09-cross-device-release/README.md)。
 
+## 主站保险箱相册与文件改造（2026-12-10）
+
+<a id="release-gallery-20261210"></a>
+
+`production`（`ai.shui.click`）已从 `931a526a7ee90c8d71fb7b2f60001cf2705ce4c8`（`2026.12.09.1`）切换到用户确认的 `ad9a72bbbe4ab413a88b9de90ecef2c56e10f2fc`（`2026.12.09.2`）。创建者保险箱现使用原版玻璃分类切换条与添加菜单，照片和视频按日期分组，文件仍通过原有加密流程选择与打开。[相册 PR #586](https://github.com/zdaiwmm/shui-IM/pull/586)
+
+合并提交与本地验证候选文件树一致。1,474 项单元与集成测试通过，4 项跳过，101 个浏览器入口全部通过。精确 main 全量 CI 通过，使用同轮 `linux/amd64` 镜像 `sha256:ee83733c624043e9d95e82f1445e38eaf244706b5573eb3e8ccd826e7065288b`，归档 `202879756` 字节，SHA-256 为 `99cffb5e92a5ad7f66748380711c3b7ef75934d052cf42c924ccb6eee6d5829e`。[主线 CI](https://github.com/zdaiwmm/shui-IM/actions/runs/48380801578/attempts/1)
+
+受保护的只读预检返回 `PREFLIGHT_OK`。固定入口仅执行一次正式切换，北京时间 **08:55:57** 返回 `DEPLOY_VERIFIED`。切换期间公开版本接口曾短暂返回 502，随后恢复 HTTP 200 和 `no-cache`，版本为 `2026.12.09.2`。首页返回 200，所引用的样式含新相册切换条与菜单。数据库、存储均健康，新建 WebSocket 握手成功并以 1000 正常关闭。[预检](https://github.com/zdaiwmm/shui-IM/actions/runs/48384138349) · [正式发布](https://github.com/zdaiwmm/shui-IM/actions/runs/48443119295)
+
+本机独立回读在 SSH 连接阶段超时，随后对同一 SHA 执行独立云端只读回读。云端确认批次 `20261210T005043Z-ad9a72bbbe4a`、运行 SHA 和镜像均匹配，维护门已解除，应用为 `healthy`，TURN 正在运行。备份容器正在运行，探针最终为 `unhealthy`。北京时间 **09:01:03** 回读停在 `backup-readiness`，状态为 `READBACK_REQUIRED`。上一版亦有此项阻塞。待备份通路恢复并取得新鲜校验回执后，仅续跑此提交的独立回读，工作树保留至回读完成。物理 iPhone Safari 尚待真机验收。[独立回读](https://github.com/zdaiwmm/shui-IM/actions/runs/48444144536)
+
 ## 主站视觉精修与链接视频修复已切换，备份健康待恢复（2026-12-09）
 
 <a id="release-main-visual-polish-20261209"></a>
