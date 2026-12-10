@@ -1,8 +1,12 @@
 # Quiet Room 当前状态
 
-## 主站 2026.12.09.1 已切换，备份健康待恢复（2026-12-09）
+## 主站相册 `2026.12.09.2` 已上线，备份健康待恢复（2026-12-10）
 
-`ai.shui.click` 已运行 `931a526a7ee90c8d71fb7b2f60001cf2705ce4c8`（`2026.12.09.1`），纳入链接视频修复与主应用四批次视觉精修（后台页面未改动）。精确 main 全量 CI 第 1 轮通过，固定云端入口完成一次切换并于北京时间 **18:40:26** 取得精确 `DEPLOY_VERIFIED`。独立云端回读确认线上 SHA、目标镜像、应用健康、TURN 运行及维护门解除；公网 `/release.json`、`HTTP 200`、数据库、存储与新建 `wss://ai.shui.click/ws` 均已验证通过。备份容器运行中但探针仍为 `unhealthy`，北京时间 **18:45:27** 止于 `backup-readiness`（状态 `READBACK_REQUIRED`）。待恢复备份通路并取得新鲜校验回执后，仅对同一 SHA 续跑独立回读。物理 iPhone 真机验收待完成，家庭站未发布。[本批发布记录](../../RELEASING.md#release-main-visual-polish-20261209) · [云端发布](https://github.com/zdaiwmm/shui-IM/actions/runs/48262010562) · [独立回读](https://github.com/zdaiwmm/shui-IM/actions/runs/48283625237)
+`ai.shui.click` 运行 `ad9a72bbbe4ab413a88b9de90ecef2c56e10f2fc`。北京时间 08:55:57 固定入口取得 `DEPLOY_VERIFIED`。公网已核对版本、首页、新相册样式、数据库、存储和新建 WebSocket。独立云端回读确认运行提交、镜像、维护门和应用健康，备份容器探针仍为 `unhealthy`，09:01:03 回读止于 `backup-readiness`。当前为 `READBACK_REQUIRED`，备份恢复后只续跑此提交的回读。物理 iPhone Safari 待实测。[本批发布记录](../../RELEASING.md#release-gallery-20261210) · [独立回读](https://github.com/zdaiwmm/shui-IM/actions/runs/48444144536)
+
+## 此前主站 2026.12.09.1 的发布与回读（2026-12-09）
+
+`ai.shui.click` 此前运行 `931a526a7ee90c8d71fb7b2f60001cf2705ce4c8`（`2026.12.09.1`），纳入链接视频修复与主应用四批次视觉精修（后台页面未改动）。精确 main 全量 CI 第 1 轮通过，固定云端入口完成一次切换并于北京时间 **18:40:26** 取得精确 `DEPLOY_VERIFIED`。独立云端回读确认线上 SHA、目标镜像、应用健康、TURN 运行及维护门解除；公网 `/release.json`、`HTTP 200`、数据库、存储与新建 `wss://ai.shui.click/ws` 均已验证通过。备份容器运行中但探针仍为 `unhealthy`，北京时间 **18:45:27** 止于 `backup-readiness`（状态 `READBACK_REQUIRED`）。待恢复备份通路并取得新鲜校验回执后，仅对同一 SHA 续跑独立回读。物理 iPhone 真机验收待完成，家庭站未发布。[本批发布记录](../../RELEASING.md#release-main-visual-polish-20261209) · [云端发布](https://github.com/zdaiwmm/shui-IM/actions/runs/48262010562) · [独立回读](https://github.com/zdaiwmm/shui-IM/actions/runs/48283625237)
 
 ## 此前主站 2026.12.08.2 的发布与回读（2026-12-08）
 
